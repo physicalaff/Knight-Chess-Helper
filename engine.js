@@ -201,7 +201,8 @@ window.chessHelperIntervals = {
         misclicksEnabled: true,
         bulletMode: false,
         mouseSpeed: 1.0,
-        thinkVariance: 1.0
+        thinkVariance: 1.0,
+        ...KnightAnalysis.settings()
     };
 
     let state = {
@@ -466,6 +467,7 @@ window.chessHelperIntervals = {
     }
 
     const engineCache  = new Map();
+    let analysisGeneration = 0;
     let   prefetch     = null;
 
     const pendingAnalyses = new Map();
@@ -497,7 +499,7 @@ window.chessHelperIntervals = {
                 pendingAnalyses.delete(requestId);
                 resolve({ error: true, eval: 0, mate: null, best: null });
             }
-        }, 10000);
+        }, 25000);
 
         const startTime = performance.now();
         try {
@@ -507,6 +509,10 @@ window.chessHelperIntervals = {
                 fen,
                 depth,
                 requestId
+            }).catch(() => {
+                const pending = pendingAnalyses.get(requestId);
+                pendingAnalyses.delete(requestId);
+                pending?.resolve({ error: true, best: null, moves: [] });
             });
         } catch (e) {
             // Messaging can throw synchronously (e.g. "Extension context
@@ -527,15 +533,20 @@ window.chessHelperIntervals = {
     }
 
     async function analyze(fen, depth, tries = 2) {
+        const generation = analysisGeneration;
         const key = `${fen}|${depth}`;
         if (engineCache.has(key)) return engineCache.get(key);
+        let lastError = null;
 
         // Real retry loop: a timed-out or superseded search no longer poisons
         // the result. `tries` is now actually honoured.
         for (let attempt = 0; attempt < Math.max(1, tries); attempt++) {
             const { result, searchTime } = await analyzeOnce(fen, depth);
+            if (generation !== analysisGeneration) return { error: true, cancelled: true, best: null, moves: [], reason: 'Analysis invalidated' };
+            if (result?.cancelled) return result;
+            lastError = result;
 
-            if (result && result.best && !result.error) {
+            if (result && (result.best || result.terminal) && !result.error) {
                 if (engineCache.size > 120) engineCache.delete(engineCache.keys().next().value);
                 engineCache.set(key, result);
                 try {
@@ -552,11 +563,12 @@ window.chessHelperIntervals = {
 
         // All attempts failed: surface an error sentinel and do NOT cache it,
         // so a later retry for the same position can still succeed.
-        return { error: true, eval: 0, mate: null, best: null };
+        return lastError?.error ? lastError : { error: true, eval: 0, mate: null, best: null };
     }
 
     
     function clearCache() {
+        analysisGeneration++;
         engineCache.clear();
         prefetch = null;
         window.chessHelperBook?.clearCache();
@@ -646,6 +658,7 @@ window.chessHelperIntervals = {
     }
 
     async function pickMove(fen, main) {
+        if (cfg.randomTopMoves) return KnightAnalysis.chooseMove(main, cfg);
         if (cfg.bulletMode) return main.best;
         const r = Math.random();
 
@@ -826,11 +839,13 @@ window.chessHelperIntervals = {
     }
 
     let running  = false;
+    let runGeneration = 0;
     let lastFen  = '';
     let watchdog = 0;
 
     window.chessHelperIntervals.register('watchdog', () => {
-        if (running && Date.now() - watchdog > 35000) {
+        if (running && Date.now() - watchdog > 180000) {
+            runGeneration++;
             running = false; lastFen = '';
             notify('watchdog reset');
         }
@@ -843,6 +858,7 @@ window.chessHelperIntervals = {
     async function tick() {
         if (!window.chessHelper?.autoPlay || running) return;
         running = true;
+        const generation = runGeneration;
 
         const fen = getFEN();
         if (!fen) {
@@ -862,7 +878,7 @@ window.chessHelperIntervals = {
                     currentDepth = clamp(cfg.depth + rndInt(-2, 2), 3, 10);
                 }
                 analyze(snap, currentDepth).then(a => {
-                    if (a.best && getFEN() === snap) prefetch = { fen: snap, data: a };
+                    if (generation === runGeneration && a.best && getFEN() === snap) prefetch = { fen: snap, data: a };
                 });
             }
             running = false;
@@ -874,6 +890,7 @@ window.chessHelperIntervals = {
         }
 
         await sleep(12);
+        if (generation !== runGeneration) return;
         const stableFen = getFEN();
         if (stableFen !== fen) {
             running = false;
@@ -888,7 +905,7 @@ window.chessHelperIntervals = {
             state.thinking = true;
             window.dispatchEvent(new CustomEvent('ch:thinking', { detail: true }));
 
-            const bk = gamePhase(stableFen) === 'opening' ? await window.chessHelperBook.getMove(stableFen) : null;
+            const bk = !cfg.randomTopMoves && gamePhase(stableFen) === 'opening' ? await window.chessHelperBook.getMove(stableFen) : null;
 
             let engine = null;
             if (!bk) {
@@ -904,8 +921,10 @@ window.chessHelperIntervals = {
                 state.depth = 0;
             }
             prefetch = null;
+            if (generation !== runGeneration) return;
 
             if (!bk && !engine?.best) {
+                if (engine?.terminal) return;
                 lastFen = '';
                 setTimeout(tick, 1000);
                 return;
@@ -918,16 +937,8 @@ window.chessHelperIntervals = {
             const recap   = state.lastWasCapture && oppPieceAt(toSq);
             const fast    = recap && Math.random() < cfg.premoveChance;
 
-            let wait;
-            if (cfg.bulletMode) {
-                wait = 0;
-            } else if (fast) {
-                wait = rndInt(90, 250);
-                state.quickMoveStreak++;
-            } else {
-                wait = thinkTime(engine || { eval: 0, mate: null }, fen, fromSq, toSq, !!bk);
-                if (wait < 900) state.quickMoveStreak++; else state.quickMoveStreak = 0;
-            }
+            // Explicit limits take precedence over bullet/premove/profile shortcuts.
+            const wait = KnightAnalysis.sampleDelay(cfg);
 
             state.eval = engine?.eval || 0;
             notify(`${gamePhase(fen)} hm=${state.halfMoves} wait=${wait}ms ${chosen}${bk ? ' [book]' : ''}`);
@@ -936,7 +947,7 @@ window.chessHelperIntervals = {
                 await sleep(wait);
             }
 
-            if (getFEN() !== fen || !window.chessHelper.autoPlay) { lastFen = ''; return; }
+            if (generation !== runGeneration || getFEN() !== fen || !window.chessHelper.autoPlay) { lastFen = ''; return; }
 
             const move = bk ? bk : await pickMove(fen, engine);
             if (!move) { 
@@ -944,7 +955,7 @@ window.chessHelperIntervals = {
                 setTimeout(tick, 1000);
                 return; 
             }
-            if (getFEN() !== fen || !window.chessHelper.autoPlay) return;
+            if (generation !== runGeneration || getFEN() !== fen || !window.chessHelper.autoPlay) return;
 
             await playMove(move, cfg.bulletMode);
 
@@ -952,9 +963,11 @@ window.chessHelperIntervals = {
             console.error('[ch:engine]', err);
             lastFen = '';
         } finally {
-            running = false;
-            state.thinking = false;
-            window.dispatchEvent(new CustomEvent('ch:thinking', { detail: false }));
+            if (generation === runGeneration) {
+                running = false;
+                state.thinking = false;
+                window.dispatchEvent(new CustomEvent('ch:thinking', { detail: false }));
+            }
         }
     }
 
@@ -1047,7 +1060,8 @@ window.chessHelperIntervals = {
                     distractionsEnabled: stored.appConfig.distractionsEnabled,
                     ponderingEnabled: stored.appConfig.ponderingEnabled,
                     misclicksEnabled: stored.appConfig.misclicksEnabled,
-                    bulletMode: stored.appConfig.bulletMode
+                    bulletMode: stored.appConfig.bulletMode,
+                    ...KnightAnalysis.settings(stored.appConfig)
                 });
                 if (stored.appConfig.elo) {
                     window.chessHelperEngine?.setElo(stored.appConfig.elo);
@@ -1095,7 +1109,15 @@ window.chessHelperIntervals = {
     init();
 
     window.chessHelperEngine = {
-        trigger() { running = false; lastFen = ''; prefetch = null; tick(); },
+        trigger() { if (running) return; lastFen = ''; prefetch = null; tick(); },
+        cancelPendingMove() {
+            runGeneration++;
+            running = false;
+            lastFen = '';
+            prefetch = null;
+            state.thinking = false;
+            window.dispatchEvent(new CustomEvent('ch:thinking', { detail: false }));
+        },
         analyze,
         getFEN,
         myColor,
@@ -1113,9 +1135,9 @@ window.chessHelperIntervals = {
             // failure/timeout from a genuine "no game". Callers reading `.best`
             // still work.
             if (a && a.best && !a.error) {
-                return { best: a.best, eval: a.eval, mate: a.mate, error: false };
+                return { ...a, fen, error: false };
             }
-            return { best: null, error: true };
+            return { ...a, best: null, error: true };
         },
 
         setElo(elo) {
@@ -1144,6 +1166,7 @@ window.chessHelperIntervals = {
 
         updateConfig(newConfig) {
             Object.assign(cfg, newConfig);
+            Object.assign(cfg, KnightAnalysis.settings(cfg));
             clearCache();
         },
 
@@ -1161,9 +1184,11 @@ window.chessHelperIntervals = {
         getState: () => ({ ...state, phase: gamePhase(getFEN() || ''), queueSize: pendingAnalyses.size }),
 
         reset() {
+            runGeneration++;
             state = { moves: 0, halfMoves: 0, eval: 0, justBlundered: false, lastWasCapture: false, quickMoveStreak: 0, thinking: false, lastMove: null, gameEnded: false, distractionTriggeredThisGame: false, depth: 0, bestMove: null };
             running = false; lastFen = ''; prefetch = null;
             clearCache();
+            for (const pending of pendingAnalyses.values()) pending.resolve({ error: true, best: null, moves: [] });
             pendingAnalyses.clear();
             window.dispatchEvent(new CustomEvent('ch:reset'));
         },

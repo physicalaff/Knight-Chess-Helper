@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Knight — Chess Assistant",
-    "version": "1.1.0",
+    "version": "1.2.1",
     "description": "Human-like chess assistant for chess.com",
     "icons": {
         "16":  "assets/Knight.png",
@@ -37,6 +37,7 @@
                 "mouse.js",
                 "stats.js",
                 "book.js",
+                "analysis-core.js",
                 "engine.js",
                 "ui.js"
             ],

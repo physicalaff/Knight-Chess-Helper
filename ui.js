@@ -200,6 +200,7 @@ let appConfig = {
     debugShowFps: true,
     debugShowHumanizer: true,
     debugShowMemory: true,
+    ...KnightAnalysis.settings(),
     activeProfile: 'default',
     profiles: {
         default: { blunders: 0.04, mouseSpeed: 1.0, thinkVariance: 1.0, bulletMode: false },
@@ -235,6 +236,7 @@ async function init() {
             await chrome.storage.local.set({ appConfig });
         }
 
+        Object.assign(appConfig, KnightAnalysis.settings(appConfig));
         const sessionData = await chrome.storage.local.get(['sessionActive']);
         if (sessionData.sessionActive) {
             setTimeout(showCrashRecoveryModal, 1000);
@@ -527,11 +529,20 @@ function panelHTML() {
                     <span id="ch-ap-label">${t('autoplay')}</span>
                 </div>
                 <label id="ch-toggle-wrap">
-                    <input type="checkbox" id="ch-autoplay">
+                    <input type="checkbox" id="ch-autoplay" ${window.chessHelper.autoPlay ? 'checked' : ''}>
                     <span id="ch-track"><span id="ch-thumb"></span></span>
                 </label>
             </div>
 
+            <div style="display:grid;gap:8px;padding:10px 0;font-size:11px;">
+                <div style="display:flex;gap:8px;">
+                    <label>Min (s) <input id="ch-delay-min" type="number" min="0" max="60" step="0.1" value="${appConfig.autoplayMinSeconds}" style="width:70px;"></label>
+                    <label>Max (s) <input id="ch-delay-max" type="number" min="0" max="60" step="0.1" value="${appConfig.autoplayMaxSeconds}" style="width:70px;"></label>
+                </div>
+                <label><input id="ch-random-top" type="checkbox" ${appConfig.randomTopMoves ? 'checked' : ''}> ${appConfig.lang === 'ru' ? 'Случайный ход из топ-10' : 'Random move from top 10'}</label>
+                <label><input id="ch-top-arrows" type="checkbox" ${appConfig.boardTopThree ? 'checked' : ''}> ${appConfig.lang === 'ru' ? 'Подсказка: три стрелки' : 'Hint: top-three arrows'}</label>
+                <small>${appConfig.lang === 'ru' ? 'Задержка после анализа; движение мыши добавляет время.' : 'Delay after analysis; mouse movement adds time.'}</small>
+            </div>
             <div id="ch-bullet-row" class="hidden">
                 <div id="ch-bullet-left">
                     <div id="ch-bullet-indicator"></div>
@@ -995,7 +1006,8 @@ function applyConfigToEngine() {
         distractionsEnabled: appConfig.distractionsEnabled,
         ponderingEnabled: appConfig.ponderingEnabled,
         misclicksEnabled: appConfig.misclicksEnabled,
-        bulletMode: appConfig.bulletMode
+        bulletMode: appConfig.bulletMode,
+        ...KnightAnalysis.settings(appConfig)
     });
     const overlay = document.getElementById('ch-debug-overlay');
     if (overlay) {
@@ -1061,11 +1073,28 @@ function bindEvents() {
     };
 
     const autoplay = $('ch-autoplay');
+    const saveAnalysisControls = () => {
+        Object.assign(appConfig, KnightAnalysis.settings({
+            ...appConfig,
+            autoplayMinSeconds: $('ch-delay-min').valueAsNumber,
+            autoplayMaxSeconds: $('ch-delay-max').valueAsNumber,
+            randomTopMoves: $('ch-random-top').checked,
+            boardTopThree: $('ch-top-arrows').checked
+        }));
+        $('ch-delay-min').value = appConfig.autoplayMinSeconds;
+        $('ch-delay-max').value = appConfig.autoplayMaxSeconds;
+        clearMoveArrows();
+        saveSettings();
+    };
+    ['ch-delay-min', 'ch-delay-max', 'ch-random-top', 'ch-top-arrows'].forEach(id => {
+        $(id).addEventListener('change', saveAnalysisControls);
+    });
     autoplay.addEventListener('change', () => {
         window.chessHelper.autoPlay = autoplay.checked;
         $('ch-ap-indicator').classList.toggle('active', autoplay.checked);
         $('ch-ap-label').textContent = autoplay.checked ? t('active') : t('autoplay');
         if (autoplay.checked) window.chessHelperEngine?.trigger();
+        else window.chessHelperEngine?.cancelPendingMove();
     });
 
     const bulletToggle = $('ch-bullet-toggle');
@@ -1139,6 +1168,12 @@ function bindEvents() {
         }
 
         $('ch-hint-btn').disabled = false;
+        if (eng.getFEN() !== fen) {
+            txt.textContent = t('hint');
+            icon.textContent = '⬡';
+            return;
+        }
+        txt.title = '';
 
         // eng.hint may return a plain move string (legacy) or an object that
         // distinguishes "engine failed to analyze" from "no move available".
@@ -1151,7 +1186,8 @@ function bindEvents() {
             if (appConfig.rageMode && appConfig.bulletMode) {
                 window.chessHelperEngine?.playInstant(move);
             } else {
-                drawArrow(move);
+                if (eng.getFEN() === fen) drawMoveArrows(appConfig.boardTopThree && hintResult?.moves?.length
+                    ? hintResult.moves.slice(0, 3).map(m => m.move) : [move], fen);
             }
             txt.textContent = `${t('hint')}: ${move.toUpperCase()}`;
             icon.textContent = '✓';
@@ -1159,6 +1195,7 @@ function bindEvents() {
             // We had a position but Stockfish timed out / errored. Tell the user
             // to retry instead of falsely claiming they aren't in a game.
             txt.textContent = t('analysis_failed');
+            txt.title = hintResult.reason || '';
             icon.textContent = '⚠';
         } else {
             txt.textContent = t('no_game');
@@ -2629,44 +2666,78 @@ function positionPanel() {
     panel.style.cssText += `left:${left}px;top:${top}px;transform-origin:${ox} ${oy}`;
 }
 
-function drawArrow(move) {
-    document.querySelectorAll('.ch-hl, .ch-svg').forEach(e => e.remove());
-    const b = document.querySelector('wc-chess-board, .board, chess-board');
-    if (!b || !move) return;
-
-    const cm     = { a:1,b:2,c:3,d:4,e:5,f:6,g:7,h:8 };
-    const flip   = b.classList.contains('flipped');
-    const center = sq => {
-        const col = cm[sq[0]], row = parseInt(sq[1]);
-        return flip
-            ? { x: (8-col)*12.5+6.25, y: (row-1)*12.5+6.25 }
-            : { x: (col-1)*12.5+6.25, y: (8-row)*12.5+6.25 };
-    };
-
-    [move.slice(0,2), move.slice(2,4)].forEach((sq, i) => {
-        const d = document.createElement('div');
-        d.className = `ch-hl square-${cm[sq[0]]}${sq[1]} square-${cm[sq[0]]}-${sq[1]}`;
-        d.style.background = i === 0 ? 'rgba(247,192,69,0.45)' : 'rgba(129,182,76,0.5)';
-        b.appendChild(d);
-    });
-
-    const s = center(move.slice(0,2)), e = center(move.slice(2,4));
-    const ns  = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 100 100');
-    svg.classList.add('ch-svg');
-
-    const line = document.createElementNS(ns, 'line');
-    Object.entries({ x1:s.x, y1:s.y, x2:e.x, y2:e.y }).forEach(([k,v]) => line.setAttribute(k, v));
-    line.classList.add('ch-arrow-line');
-
-    const dot = document.createElementNS(ns, 'circle');
-    Object.entries({ cx:e.x, cy:e.y, r:'2.5', fill:'#10b981', opacity:'0.92' }).forEach(([k,v]) => dot.setAttribute(k, v));
-
-    svg.append(line, dot);
-    b.append(svg);
-    setTimeout(() => document.querySelectorAll('.ch-hl, .ch-svg').forEach(e => e.remove()), 4500);
+let moveArrowCleanup = null;
+function clearMoveArrows() {
+    moveArrowCleanup?.();
+    moveArrowCleanup = null;
 }
+function drawArrow(move) { drawMoveArrows([move], window.chessHelperEngine?.getFEN()); }
+function drawMoveArrows(moves, fen) {
+    clearMoveArrows();
+    const b = document.querySelector('wc-chess-board, .board, chess-board');
+    moves = [...new Set(moves)].filter(m => KnightAnalysis.MOVE.test(m)).slice(0, 3);
+    if (!b || !moves.length) return;
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.classList.add('ch-svg');
+    svg.setAttribute('viewBox', '0 0 100 100');
+    svg.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483000;overflow:visible;';
+    svg.setAttribute('aria-label', 'Engine moves: green 1, amber 2, purple 3');
+    const flip = b.classList.contains('flipped');
+    const center = sq => {
+        const col = sq.charCodeAt(0) - 97, row = Number(sq[1]) - 1;
+        return { x: (flip ? 7 - col : col) * 12.5 + 6.25, y: (flip ? row : 7 - row) * 12.5 + 6.25 };
+    };
+    const colors = ['#22c55e', '#f59e0b', '#a78bfa'];
+    // Draw weaker moves first so the strongest remains readable at overlaps.
+    moves.map((move, i) => ({ move, i })).reverse().forEach(({ move, i }) => {
+        const a = center(move.slice(0, 2)), z = center(move.slice(2, 4));
+        const dx = z.x - a.x, dy = z.y - a.y, length = Math.hypot(dx, dy);
+        if (!length) return;
+        const ux = dx / length, uy = dy / length;
+        const path = document.createElementNS(ns, 'path');
+        path.setAttribute('d', `M ${a.x} ${a.y} L ${z.x - ux * 3} ${z.y - uy * 3}`);
+        path.setAttribute('stroke', colors[i]);
+        path.setAttribute('stroke-width', String(1.5 - i * 0.2));
+        path.setAttribute('stroke-linecap', 'round');
+        const head = document.createElementNS(ns, 'polygon');
+        head.setAttribute('points', `${z.x},${z.y} ${z.x - ux * 4 - uy * 2},${z.y - uy * 4 + ux * 2} ${z.x - ux * 4 + uy * 2},${z.y - uy * 4 - ux * 2}`);
+        head.setAttribute('fill', colors[i]);
+        const label = document.createElementNS(ns, 'text');
+        label.setAttribute('x', String((a.x + z.x) / 2 + 2));
+        label.setAttribute('y', String((a.y + z.y) / 2 - 2));
+        label.setAttribute('fill', colors[i]);
+        label.setAttribute('font-size', '3.5');
+        label.setAttribute('font-weight', 'bold');
+        label.textContent = String(i + 1);
+        svg.append(path, head, label);
+    });
+    document.body.append(svg);
+    const update = () => {
+        if (!b.isConnected || b.classList.contains('flipped') !== flip || window.chessHelperEngine?.getFEN() !== fen) {
+            clearMoveArrows();
+            return;
+        }
+        const r = b.getBoundingClientRect();
+        Object.assign(svg.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(b);
+    window.addEventListener('scroll', update, true);
+    window.addEventListener('resize', update);
+    const timer = setInterval(update, 150);
+    const expiry = setTimeout(clearMoveArrows, 8000);
+    moveArrowCleanup = () => {
+        observer.disconnect();
+        clearInterval(timer);
+        clearTimeout(expiry);
+        window.removeEventListener('scroll', update, true);
+        window.removeEventListener('resize', update);
+        svg.remove();
+    };
+    update();
+}
+window.addEventListener('ch:reset', clearMoveArrows);
 
 function fontFaceCSS() {
     // Local, bundled fonts. Relative url() in an injected content-script <style>

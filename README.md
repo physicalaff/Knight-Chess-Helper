@@ -5,6 +5,10 @@
 
 # Knight Chess Helper
 
+Update 1.2.1: configurable autoplay delay, MultiPV candidate selection,
+top-three board arrows, and analysis lifecycle fixes. Bundled Stockfish only.
+See [feature notes](docs/UPDATE-1.2.md) and [bug fixes](docs/UPDATE-1.2.1.md).
+
 A local-first chess analysis assistant for Chess.com, powered by Stockfish WebAssembly.
 
 Local · Open Source · Privacy-First · Manifest V3

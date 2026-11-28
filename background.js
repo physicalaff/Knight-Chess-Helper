@@ -1,78 +1,12 @@
+import './analysis-core.js';
+import './uci-worker.js';
+
+const localEngine = new KnightUciWorker(() => new Worker('stockfish/stockfish.js'));
 let creatingOffscreen = null;
-let stockfishWorker = null;
 let currentAudio = null;
 let activeMusicTabId = null;
 
-let latestEval = 0;
-let latestMate = null;
-
-// Search state machine (Firefox / non-offscreen path). Mirrors offscreen.js:
-// `currentResolve` is the search we want a result for, `queued` is a search
-// waiting for the previous (stopped) one to flush its bestmove. This makes
-// stale bestmoves harmless, replacing the old `abortedSearchesCount` counter
-// that could desync.
-let currentResolve = null;
-let currentColor = 'w';
-let queued = null;
-let searching = false;
-
-// Watchdog: if Stockfish never emits a `bestmove` for a running (or `stop`ped)
-// search, the state machine deadlocks (`searching` stuck true) and analysis
-// freezes forever. Recover by rebuilding the worker and restarting/failing the
-// pending request.
-let searchWatchdog = null;
-const SEARCH_TIMEOUT_MS = 15000;
-
-const ERROR_RESULT = { error: true, eval: 0, mate: null, best: null };
-
 const isChrome = typeof chrome.offscreen !== 'undefined';
-
-function clearSearchWatchdog() {
-    if (searchWatchdog) { clearTimeout(searchWatchdog); searchWatchdog = null; }
-}
-
-function armSearchWatchdog() {
-    clearSearchWatchdog();
-    searchWatchdog = setTimeout(onSearchTimeout, SEARCH_TIMEOUT_MS);
-}
-
-function onSearchTimeout() {
-    searchWatchdog = null;
-    try { if (stockfishWorker) stockfishWorker.terminate(); } catch (_) {}
-    stockfishWorker = null;
-
-    const pending = queued;
-    if (currentResolve) { currentResolve(ERROR_RESULT); currentResolve = null; }
-    queued = null;
-    searching = false;
-
-    if (pending) {
-        try {
-            getStockfishWorker();
-            startSearch(pending.fen, pending.depth, pending.color, pending.resolve);
-        } catch (_) {
-            pending.resolve(ERROR_RESULT);
-        }
-    }
-}
-
-function startSearch(fen, depth, color, resolve) {
-    currentResolve = resolve;
-    currentColor = color;
-    latestEval = 0;
-    latestMate = null;
-    searching = true;
-    stockfishWorker.postMessage(`position fen ${fen}`);
-    stockfishWorker.postMessage(`go depth ${depth}`);
-    armSearchWatchdog();
-}
-
-function failAllPending() {
-    clearSearchWatchdog();
-    if (currentResolve) { currentResolve(ERROR_RESULT); currentResolve = null; }
-    if (queued) { queued.resolve(ERROR_RESULT); queued = null; }
-    searching = false;
-}
 
 async function setupOffscreen(force = false) {
     if (!isChrome) return;
@@ -108,72 +42,6 @@ async function setupOffscreen(force = false) {
     });
 
     await creatingOffscreen;
-}
-
-function getStockfishWorker() {
-    if (stockfishWorker) return stockfishWorker;
-
-    stockfishWorker = new Worker('stockfish/stockfish.js');
-
-    stockfishWorker.onerror = (err) => {
-        try { stockfishWorker.terminate(); } catch (_) {}
-        stockfishWorker = null;
-        failAllPending();
-    };
-
-    stockfishWorker.onmessage = (event) => {
-        const line = event.data;
-
-        if (line.startsWith('info') && line.includes('score')) {
-            if (line.includes('score cp ')) {
-                const match = line.match(/score cp (-?\d+)/);
-                if (match) {
-                    latestEval = parseInt(match[1]) / 100;
-                    latestMate = null;
-                }
-            } else if (line.includes('score mate ')) {
-                const match = line.match(/score mate (-?\d+)/);
-                if (match) {
-                    latestMate = parseInt(match[1]);
-                    latestEval = 0;
-                }
-            }
-        }
-
-        if (line.startsWith('bestmove')) {
-            const bestMove = line.split(' ')[1];
-            clearSearchWatchdog();
-
-            if (queued) {
-                const q = queued;
-                queued = null;
-                startSearch(q.fen, q.depth, q.color, q.resolve);
-                return;
-            }
-
-            if (currentResolve) {
-                let finalEval = latestEval;
-                let finalMate = latestMate;
-                if (currentColor === 'b') {
-                    finalEval = -latestEval;
-                    if (latestMate !== null) finalMate = -latestMate;
-                }
-
-                const resolve = currentResolve;
-                currentResolve = null;
-                searching = false;
-                resolve({ best: bestMove, eval: finalEval, mate: finalMate });
-            } else {
-                searching = false;
-            }
-        }
-    };
-
-    stockfishWorker.postMessage('uci');
-    stockfishWorker.postMessage('isready');
-    stockfishWorker.postMessage('ucinewgame');
-
-    return stockfishWorker;
 }
 
 function timedFetch(url, ms = 9000) {
@@ -318,6 +186,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === 'ANALYZE') {
         const tabId = sender.tab?.id;
         if (!tabId) return;
+        // Results arrive on a separate message; close this request channel now.
+        sendResponse({ accepted: true });
 
         if (isChrome) {
             setupOffscreen().then(() => {
@@ -345,21 +215,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 });
             });
         } else {
-            const worker = getStockfishWorker();
-            const fen = message.fen;
-            const depth = message.depth;
-            const color = fen.split(' ')[1] || 'w';
-
-            const analysisPromise = new Promise((resolve) => {
-                if (searching) {
-                    if (currentResolve) { currentResolve(ERROR_RESULT); currentResolve = null; }
-                    if (queued) { queued.resolve(ERROR_RESULT); }
-                    queued = { fen, depth, color, resolve };
-                    try { worker.postMessage('stop'); } catch (_) {}
-                } else {
-                    startSearch(fen, depth, color, resolve);
-                }
-            });
+            const analysisPromise = localEngine.analyze(message.fen, message.depth);
 
             analysisPromise.then((result) => {
                 chrome.tabs.sendMessage(tabId, {
@@ -369,7 +225,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 });
             });
         }
-        return true;
+        return;
     }
 
     if (message.type === 'ANALYSIS_RESULT') {
