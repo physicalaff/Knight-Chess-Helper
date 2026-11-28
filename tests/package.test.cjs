@@ -19,3 +19,12 @@ test('Stockfish-only package needs no external host or engine selector', () => {
         assert.equal(fs.existsSync(path.join(root, file)), true, file);
     }
 });
+
+test('runtime contains no removed audio or character-theme paths', () => {
+    for (const file of ['ui.js', 'background.js', 'offscreen.js']) {
+        const code = fs.readFileSync(path.join(root, file), 'utf8');
+        assert.doesNotMatch(code, /PLAY_SOUND|STOP_SOUND|SET_VISIBILITY|new Audio\b|sfMode|sf-theme|muteVictorySound|muteGreetingSound|muteSfMusic|sf\.(gif|mp3)/);
+    }
+    const assets = fs.readdirSync(path.join(root, 'assets'));
+    assert.equal(assets.some(file => /\.(mp3|gif)$/i.test(file)), false);
+});

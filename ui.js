@@ -25,7 +25,6 @@ function eloTier(v) {
 
 let root, bubble, panel;
 let hintTimeout = null;
-let lastGreetingTime = 0;
 const drag = { on: false, moved: false, ox: 0, oy: 0, ix: 0, iy: 0, vx: 0, vy: 0, lx: 0, ly: 0, lt: 0 };
 const moveLog = [];
 
@@ -67,10 +66,6 @@ const TRANSLATIONS = {
         distractions: "Случайные отвлечения",
         pondering: "Фоновый расчет",
         misclicks: "Имитация мискликов",
-        sf_mode: "Режим Shadow Fiend",
-        mute_victory: "Отключить звук победы",
-        mute_greeting: "Отключить звук меню",
-        mute_sf: "Отключить музыку SF",
         theme: "Темная тема",
         export: "Экспорт JSON",
         import: "Импорт JSON",
@@ -128,10 +123,6 @@ const TRANSLATIONS = {
         distractions: "Random Distractions",
         pondering: "Pondering (Background)",
         misclicks: "Simulate Misclicks",
-        sf_mode: "Shadow Fiend Mode",
-        mute_victory: "Mute Victory Sound",
-        mute_greeting: "Mute Greeting Sound",
-        mute_sf: "Mute SF Theme Music",
         theme: "Dark Theme",
         export: "Export JSON",
         import: "Import JSON",
@@ -167,10 +158,6 @@ let appConfig = {
     distractionsEnabled: true,
     ponderingEnabled: true,
     misclicksEnabled: true,
-    sfMode: false,
-    muteVictorySound: false,
-    muteGreetingSound: false,
-    muteSfMusic: false,
     darkTheme: true,
     wins: 0,
     games: 0,
@@ -214,13 +201,23 @@ function t(key) {
     return TRANSLATIONS[l][key] || key;
 }
 
+function mergeKnownSettings(input) {
+    const merged = { ...appConfig };
+    if (input && typeof input === 'object' && !Array.isArray(input)) {
+        for (const key of Object.keys(merged)) {
+            if (Object.hasOwn(input, key)) merged[key] = input[key];
+        }
+    }
+    return Object.assign(merged, KnightAnalysis.settings(merged));
+}
+
 async function init() {
     try {
         $('ch-root')?.remove();
 
         const stored = await chrome.storage.local.get(['appConfig']);
         if (stored.appConfig) {
-            appConfig = { ...appConfig, ...stored.appConfig };
+            appConfig = mergeKnownSettings(stored.appConfig);
             if (appConfig.uiStyle) {
                 delete appConfig.uiStyle;
             }
@@ -267,7 +264,6 @@ async function init() {
 
         root = el('div', { id: 'ch-root' });
         if (!appConfig.darkTheme) root.classList.add('light-theme');
-        if (appConfig.sfMode && appConfig.rageMode) root.classList.add('sf-theme');
         if (appConfig.rageMode) root.classList.add('rage-active');
 
         bubble = el('div', { id: 'ch-bubble' });
@@ -294,6 +290,10 @@ async function init() {
 
         injectStyles();
         bindDrag();
+        window.addEventListener('resize', () => {
+            syncBubble();
+            if (panel.classList.contains('open')) positionPanel();
+        });
         
         if (!appConfig.lang) {
             bindSetupEvents();
@@ -343,16 +343,6 @@ async function init() {
             if (text) text.textContent = '0.0';
         });
 
-        document.addEventListener('visibilitychange', () => {
-            if (appConfig.sfMode && appConfig.rageMode && !appConfig.muteSfMusic) {
-                chrome.runtime.sendMessage({
-                    target: 'background',
-                    type: 'SET_VISIBILITY',
-                    visible: !document.hidden
-                });
-            }
-        });
-
         document.addEventListener('keydown', (e) => {
             if (e.ctrlKey && e.shiftKey && e.code === 'KeyD') {
                 e.preventDefault();
@@ -384,8 +374,11 @@ function el(tag, attrs = {}, text = '') {
 }
 
 function svgKnight() {
-    const logoFilename = (appConfig.sfMode && appConfig.rageMode) ? 'sf.gif' : 'Knight.png';
-    return `<img src="${chrome.runtime.getURL(`assets/${logoFilename}`)}" style="width:32px;height:32px;pointer-events:none;object-fit:contain;" draggable="false"/>`;
+    return `<img src="${knightLogoUrl()}" style="width:32px;height:32px;pointer-events:none;object-fit:contain;" draggable="false"/>`;
+}
+
+function knightLogoUrl() {
+    return chrome.runtime.getURL('assets/Knight.png');
 }
 
 function setupHTML() {
@@ -449,10 +442,6 @@ function svgGear() {
 function panelHTML() {
     const githubIconUrl = chrome.runtime.getURL('assets/github.png');
     
-    const isSfActive = appConfig.sfMode && appConfig.rageMode;
-    const gifFilename = isSfActive ? 'sf.gif' : (appConfig.lang === 'ru' ? 'ru.gif' : 'uk.gif');
-    const gifUrl = chrome.runtime.getURL(`assets/${gifFilename}`);
-
     return `
 <div id="ch-main-view">
     <div id="ch-rail">
@@ -490,18 +479,18 @@ function panelHTML() {
         <span id="ch-opening-name" style="font-size: 11px; font-weight: 600; color: var(--text-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Starting Position</span>
     </div>
 
-    <div id="ch-eval-bar-wrapper" class="control-card" style="margin: 8px 18px 4px; padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; background: rgba(0,0,0,0.25); position: relative; overflow: hidden;">
+    <div id="ch-eval-bar-wrapper" class="control-card" style="display: flex; flex-direction: column; gap: 6px; position: relative;">
         <div style="display: flex; justify-content: space-between; align-items: center;">
             <span style="font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted);">${appConfig.lang === 'ru' ? 'СИЛА ПОЗИЦИИ' : 'POSITION STRENGTH'}</span>
             <span id="ch-eval-bar-text" style="font-size: 11px; font-weight: 700; color: var(--text-sub);">0.0</span>
         </div>
-        <div id="ch-eval-bar-track" style="width: 100%; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; position: relative;">
+        <div id="ch-eval-bar-track">
             <div id="ch-eval-bar-fill" style="width: 50%; height: 100%; background: var(--text-muted); border-radius: 3px; transition: width 0.4s cubic-bezier(0.25, 1, 0.5, 1), background 0.4s ease; box-shadow: 0 0 10px var(--border-glow);"></div>
         </div>
     </div>
 
     <div id="ch-avatar-section">
-        <img src="${gifUrl}" id="ch-avatar-gif" draggable="false" />
+        <img src="${knightLogoUrl()}" id="ch-avatar-logo" alt="Knight" draggable="false" />
     </div>
 
     <div id="ch-normal-controls">
@@ -816,22 +805,6 @@ function panelHTML() {
 
         <div class="settings-group">
             <label class="switch-row">
-                <span>${t('sf_mode')}</span>
-                <input type="checkbox" id="set-sf-mode">
-            </label>
-            <label class="switch-row">
-                <span>${t('mute_sf')}</span>
-                <input type="checkbox" id="set-mute-sf">
-            </label>
-            <label class="switch-row">
-                <span>${t('mute_victory')}</span>
-                <input type="checkbox" id="set-mute-victory">
-            </label>
-            <label class="switch-row">
-                <span>${t('mute_greeting')}</span>
-                <input type="checkbox" id="set-mute-greeting">
-            </label>
-            <label class="switch-row">
                 <span>${t('telemetry')}</span>
                 <input type="checkbox" id="set-telemetry">
             </label>
@@ -917,33 +890,6 @@ function panelHTML() {
 
 
 
-function playSound(filename) {
-    chrome.runtime.sendMessage({
-        target: 'background',
-        type: 'PLAY_SOUND',
-        sound: filename
-    });
-}
-
-function playGreetingSound() {
-    if (appConfig.muteGreetingSound) {
-        return; 
-    }
-    const now = Date.now();
-    if (now - lastGreetingTime < 8000) {
-        return; 
-    }
-    lastGreetingTime = now;
-
-    const isRussian = appConfig.lang === 'ru';
-    const pool = isRussian 
-        ? [1, 3, 5, 7, 9, 11, 13] 
-        : [2, 4, 6, 8, 10, 12, 14];
-    
-    const randomId = pool[Math.floor(Math.random() * pool.length)];
-    playSound(`${randomId}.mp3`);
-}
-
 function bindSetupEvents() {
     $('lang-en').onclick = () => selectLanguage('en');
     $('lang-ru').onclick = () => selectLanguage('ru');
@@ -981,7 +927,6 @@ async function selectTelemetry(enabled) {
         applyConfigToEngine();
         syncModeUI();
         panel.classList.add('open');
-        playGreetingSound(); 
     }, 300);
 }
 
@@ -1020,20 +965,10 @@ function applyConfigToEngine() {
 }
 
 function switchView(fromId, toId) {
-    const from = $(fromId);
-    const to = $(toId);
-    from.style.opacity = '0';
-    from.style.transform = 'translateY(-10px)';
-    setTimeout(() => {
-        from.classList.add('hidden');
-        to.classList.remove('hidden');
-        to.style.opacity = '0';
-        to.style.transform = 'translateY(10px)';
-        setTimeout(() => {
-            to.style.opacity = '1';
-            to.style.transform = 'translateY(0)';
-        }, 50);
-    }, 200);
+    // CSS owns the entrance animation; stale timers cannot reopen a view.
+    $(fromId).classList.add('hidden');
+    $(toId).classList.remove('hidden');
+    positionPanel();
 }
 
 function bindEvents() {
@@ -1527,12 +1462,8 @@ async function loadSettingsView() {
         if (segLight) segLight.onclick = () => applyMode(false);
         syncSeg();
     })();
-    $('set-sf-mode').checked = appConfig.sfMode;
     $('set-pondering').checked = appConfig.ponderingEnabled;
     $('set-misclicks').checked = appConfig.misclicksEnabled;
-    $('set-mute-victory').checked = appConfig.muteVictorySound;
-    $('set-mute-greeting').checked = appConfig.muteGreetingSound;
-    $('set-mute-sf').checked = appConfig.muteSfMusic;
     $('set-auto-new-game').checked = appConfig.autoNewGame;
     $('set-debug-mode').checked = appConfig.debugMode || false;
     $('set-ui-theme').value = appConfig.theme || 'midnight';
@@ -1610,32 +1541,6 @@ async function loadSettingsView() {
             if (key === 'darkTheme') {
                 root.classList.toggle('light-theme', !appConfig.darkTheme);
             }
-            if (key === 'sfMode') {
-                const isSfActive = appConfig.sfMode && appConfig.rageMode;
-                root.classList.toggle('sf-theme', isSfActive);
-                bubble.innerHTML = svgKnight();
-                const logoEl = $('ch-logo');
-                if (logoEl) logoEl.innerHTML = svgKnight();
-                
-                const avatarGif = $('ch-avatar-gif');
-                if (avatarGif) {
-                    const gifFilename = isSfActive ? 'sf.gif' : (appConfig.lang === 'ru' ? 'ru.gif' : 'uk.gif');
-                    avatarGif.src = chrome.runtime.getURL(`assets/${gifFilename}`);
-                }
-
-                if (isSfActive && !appConfig.muteSfMusic) {
-                    playSound('sf.mp3');
-                } else {
-                    chrome.runtime.sendMessage({ target: 'background', type: 'STOP_SOUND' });
-                }
-            }
-            if (key === 'muteSfMusic') {
-                if (appConfig.muteSfMusic) {
-                    chrome.runtime.sendMessage({ target: 'background', type: 'STOP_SOUND' });
-                } else if (appConfig.sfMode && appConfig.rageMode) {
-                    playSound('sf.mp3');
-                }
-            }
             if (key === 'debugMode') {
                 const df = $('debug-fields-container');
                 if (df) df.classList.toggle('hidden', !appConfig.debugMode);
@@ -1650,12 +1555,8 @@ async function loadSettingsView() {
     toggleSet('set-distractions', 'distractionsEnabled');
     toggleSet('set-telemetry', 'telemetryEnabled');
     toggleSet('set-theme', 'darkTheme');
-    toggleSet('set-sf-mode', 'sfMode');
     toggleSet('set-pondering', 'ponderingEnabled');
     toggleSet('set-misclicks', 'misclicksEnabled');
-    toggleSet('set-mute-victory', 'muteVictorySound');
-    toggleSet('set-mute-greeting', 'muteGreetingSound');
-    toggleSet('set-mute-sf', 'muteSfMusic');
     toggleSet('set-auto-new-game', 'autoNewGame');
     toggleSet('set-debug-mode', 'debugMode');
 
@@ -1766,7 +1667,7 @@ async function loadSettingsView() {
         try {
             const data = await chrome.storage.local.get(['appConfigBackup']);
             if (data.appConfigBackup) {
-                appConfig = data.appConfigBackup;
+                appConfig = mergeKnownSettings(data.appConfigBackup);
                 await chrome.storage.local.set({ appConfig });
                 applyConfigToEngine();
                 await loadSettingsView();
@@ -1815,10 +1716,6 @@ async function loadSettingsView() {
                         if (typeof parsed.distractionsEnabled === 'boolean') appConfig.distractionsEnabled = parsed.distractionsEnabled;
                         if (typeof parsed.ponderingEnabled === 'boolean') appConfig.ponderingEnabled = parsed.ponderingEnabled;
                         if (typeof parsed.misclicksEnabled === 'boolean') appConfig.misclicksEnabled = parsed.misclicksEnabled;
-                        if (typeof parsed.sfMode === 'boolean') appConfig.sfMode = parsed.sfMode;
-                        if (typeof parsed.muteVictorySound === 'boolean') appConfig.muteVictorySound = parsed.muteVictorySound;
-                        if (typeof parsed.muteGreetingSound === 'boolean') appConfig.muteGreetingSound = parsed.muteGreetingSound;
-                        if (typeof parsed.muteSfMusic === 'boolean') appConfig.muteSfMusic = parsed.muteSfMusic;
                         if (typeof parsed.darkTheme === 'boolean') appConfig.darkTheme = parsed.darkTheme;
                         if (typeof parsed.rageMode === 'boolean') appConfig.rageMode = parsed.rageMode;
                         if (typeof parsed.bulletMode === 'boolean') appConfig.bulletMode = parsed.bulletMode;
@@ -1844,7 +1741,6 @@ async function loadSettingsView() {
                     applyConfigToEngine();
                     await loadSettingsView();
                     root.classList.toggle('light-theme', !appConfig.darkTheme);
-                    root.classList.toggle('sf-theme', appConfig.sfMode && appConfig.rageMode);
                 } catch (_) {
                     alert('Invalid JSON file');
                 }
@@ -1864,7 +1760,6 @@ async function loadSettingsView() {
 
 function syncModeUI() {
     const isRage = appConfig.rageMode;
-    const isSfActive = isRage && appConfig.sfMode;
 
     const tabReg = $('tab-mode-regular');
     const tabRage = $('tab-mode-rage');
@@ -1883,18 +1778,7 @@ function syncModeUI() {
     }
     
     root.classList.toggle('rage-active', isRage);
-    root.classList.toggle('sf-theme', isSfActive);
     
-    bubble.innerHTML = svgKnight();
-    const logoEl = $('ch-logo');
-    if (logoEl) logoEl.innerHTML = svgKnight();
-    
-    const avatarGif = $('ch-avatar-gif');
-    if (avatarGif) {
-        const gifFilename = isSfActive ? 'sf.gif' : (appConfig.lang === 'ru' ? 'ru.gif' : 'uk.gif');
-        avatarGif.src = chrome.runtime.getURL(`assets/${gifFilename}`);
-    }
-
     if (!isRage) {
         const bulletToggle = $('ch-bullet-toggle');
         if (bulletToggle) {
@@ -1923,12 +1807,6 @@ function syncModeUI() {
         range.value = appConfig.elo;
         
         range.dispatchEvent(new Event('input'));
-    }
-
-    if (isSfActive && !appConfig.muteSfMusic) {
-        playSound('sf.mp3');
-    } else {
-        chrome.runtime.sendMessage({ target: 'background', type: 'STOP_SOUND' });
     }
 
     saveSettings();
@@ -2648,7 +2526,6 @@ function openPanel() {
         syncStats();
         renderLog();
         renderHistory();
-        playGreetingSound(); 
     }
 }
 function closePanel() { panel.classList.remove('open'); }
@@ -2833,19 +2710,6 @@ const STYLES = `
     --btn-mode-shadow:oklch(0.65 0.26 10 / 0.4);
 }
 
-#ch-root.sf-theme {
-    --bg:radial-gradient(circle at 50% 0%, oklch(0.22 0.08 15 / 0.97) 0%, oklch(0.10 0.03 15 / 0.99) 100%);
-    --border:oklch(0.65 0.26 10 / 0.12);
-    --border-glow:oklch(0.65 0.26 10 / 0.45);
-    --btn-mode-bg:linear-gradient(135deg, oklch(0.65 0.26 10) 0%, oklch(0.48 0.22 10) 100%);
-    --btn-mode-shadow:oklch(0.65 0.26 10 / 0.4);
-    --text:oklch(1 0 0);
-    --text-sub:oklch(0.80 0.12 15);
-    --text-muted:oklch(0.30 0.15 15);
-    --bg-strip:oklch(0.65 0.26 10 / 0.03);
-    --bg-item:oklch(0.65 0.26 10 / 0.05);
-}
-
 #ch-root::before {
     content: '' !important;
     position: fixed !important;
@@ -2902,10 +2766,10 @@ const STYLES = `
     100% { box-shadow: 0 0 12px rgba(124,132,242,0.15), 0 8px 32px rgba(0,0,0,0.5); }
 }
 
-#ch-root.sf-theme #ch-bubble, #ch-root.rage-active #ch-bubble {
-    animation:pulse-glow-sf 2.5s infinite ease-in-out;
+#ch-root.rage-active #ch-bubble {
+    animation:pulse-glow-rage 2.5s infinite ease-in-out;
 }
-@keyframes pulse-glow-sf {
+@keyframes pulse-glow-rage {
     0% { box-shadow: 0 0 12px rgba(255,51,102,0.15), 0 8px 32px rgba(0,0,0,0.5); }
     50% { box-shadow: 0 0 25px rgba(255,51,102,0.5), 0 8px 32px rgba(0,0,0,0.5); }
     100% { box-shadow: 0 0 12px rgba(255,51,102,0.15), 0 8px 32px rgba(0,0,0,0.5); }
@@ -3063,14 +2927,14 @@ const STYLES = `
     padding:14px 0;background:var(--bg-strip);
     border-bottom:1px solid var(--border);
 }
-#ch-avatar-gif {
+#ch-avatar-logo {
     width:76px;height:76px;border-radius:50%;
     border:2.5px solid var(--border-glow);
-    object-fit:cover;box-shadow:0 0 16px var(--border-glow);
+    object-fit:contain;padding:10px;box-shadow:0 0 16px var(--border-glow);
     pointer-events:none;user-select:none;
     transition: transform 0.3s;
 }
-#ch-avatar-gif:hover { transform: scale(1.05); }
+#ch-avatar-logo:hover { transform: scale(1.05); }
 
 .control-card, #ch-stats, #ch-elo-section, #ch-log-section, #ch-history-section, #ch-guide-accordion {
     border-radius: 16px;
@@ -3085,13 +2949,6 @@ const STYLES = `
     box-shadow: 0 6px 24px rgba(124,132,242, 0.05);
     transform: translateY(-1.5px);
 }
-#ch-root.sf-theme .control-card:hover, 
-#ch-root.sf-theme #ch-stats:hover, 
-#ch-root.sf-theme #ch-elo-section:hover, 
-#ch-root.sf-theme #ch-history-section:hover,
-#ch-root.sf-theme #ch-log-section:hover {
-    box-shadow: 0 6px 24px rgba(255, 51, 102, 0.07);
-}
 
 #ch-stats {
     display:flex;align-items:center;justify-content:space-around;
@@ -3101,7 +2958,7 @@ const STYLES = `
 .ch-stat-n { font-size:15px;font-weight:600;color:var(--text); }
 .ch-stat-n.pos { color:#7C84F2;text-shadow:0 0 8px rgba(124,132,242,0.2); }
 .ch-stat-n.neg { color:#ff3366;text-shadow:0 0 8px rgba(255,51,102,0.2); }
-#ch-root.sf-theme .ch-stat-n.pos, #ch-root.rage-active .ch-stat-n.pos {
+#ch-root.rage-active .ch-stat-n.pos {
     color:#ff3366;text-shadow:0 0 8px rgba(255,51,102,0.3);
 }
 .ch-stat-l { font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text-muted); }
@@ -3144,7 +3001,7 @@ const STYLES = `
     font-size:14px;font-weight:600;
     color:#7C84F2;text-shadow:0 0 6px rgba(124,132,242,0.3);
 }
-#ch-root.sf-theme #ch-elo-num, #ch-root.rage-active #ch-elo-num {
+#ch-root.rage-active #ch-elo-num {
     color:#ff3366;text-shadow:0 0 6px rgba(255,51,102,0.3);
 }
 #ch-elo-bar-wrap { position:relative;height:18px;display:flex;align-items:center;margin-bottom:6px; }
@@ -3154,7 +3011,7 @@ const STYLES = `
     width:60%;transition:width .15s;pointer-events:none;z-index:1;
     box-shadow:0 0 8px rgba(124,132,242,0.4);
 }
-#ch-root.sf-theme #ch-elo-bar-fill, #ch-root.rage-active #ch-elo-bar-fill {
+#ch-root.rage-active #ch-elo-bar-fill {
     background:#ff3366;box-shadow:0 0 8px rgba(255,51,102,0.4);
 }
 #ch-elo-range {
@@ -3168,7 +3025,6 @@ const STYLES = `
     background:#7C84F2;cursor:pointer;
     box-shadow:0 0 0 3px rgba(124,132,242,0.25);transition:transform .12s;
 }
-#ch-root.sf-theme #ch-elo-range::-webkit-slider-thumb, 
 #ch-root.rage-active #ch-elo-range::-webkit-slider-thumb {
     background:#ff3366;box-shadow:0 0 0 3px rgba(255,51,102,0.25);
 }
@@ -3321,7 +3177,6 @@ const STYLES = `
     transition:background .2s;border:1px solid var(--border);
 }
 .switch-row input[type="checkbox"]:checked { background:#05a873; }
-#ch-root.sf-theme .switch-row input[type="checkbox"]:checked, 
 #ch-root.rage-active .switch-row input[type="checkbox"]:checked {
     background:#ff3366;
 }
@@ -3340,7 +3195,6 @@ const STYLES = `
     -webkit-appearance:none;width:12px;height:12px;border-radius:50%;
     background:#7C84F2;cursor:pointer;transition:transform .12s;
 }
-#ch-root.sf-theme .settings-group input[type="range"]::-webkit-slider-thumb, 
 #ch-root.rage-active .settings-group input[type="range"]::-webkit-slider-thumb {
     background:#ff3366;
 }
@@ -3367,7 +3221,7 @@ const STYLES = `
 .ch-hl { position:absolute;pointer-events:none;z-index:990;opacity:0.75;width:12.5%;height:12.5%;border-radius:4px; }
 .ch-svg { position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1000;filter:drop-shadow(0 3px 6px rgba(0,0,0,.35)); }
 .ch-arrow-line { stroke:#7C84F2;stroke-width:1.6;stroke-dasharray:5 3.5;stroke-linecap:round;animation:dash .8s linear infinite; }
-#ch-root.sf-theme .ch-arrow-line, #ch-root.rage-active .ch-arrow-line { stroke:#ff3366; }
+#ch-root.rage-active .ch-arrow-line { stroke:#ff3366; }
 @keyframes dash { to { stroke-dashoffset:-8.5; } }
 
 
@@ -3653,7 +3507,7 @@ const STYLES_V7 = `
 /* ---- Panel shell ---- */
 #ch-root.ch-modern-style #ch-panel,
 #ch-root #ch-panel {
-    width: 400px !important;
+    width: min(400px, calc(100vw - 28px)) !important;
     background: var(--bg) !important;
     border: 1px solid var(--border) !important;
     border-radius: 18px !important;
@@ -3666,7 +3520,16 @@ const STYLES_V7 = `
     box-shadow: 0 20px 50px rgba(20,20,40,0.14), 0 0 0 1px rgba(15,15,20,0.04) !important;
 }
 
-#ch-main-view { display: flex !important; align-items: stretch !important; }
+#ch-root #ch-main-view:not(.hidden) { display: flex !important; align-items: stretch !important; }
+#ch-root .hidden { display: none !important; }
+#ch-root #ch-settings-view:not(.hidden) {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 42px);
+}
+#ch-root #ch-settings-view > #ch-header { flex: 0 0 auto; }
+#ch-root .settings-scroll-box { min-height: 0; }
+#ch-root .settings-scroll-box > .settings-group { flex: 0 0 auto; }
 
 /* ---- Left rail ---- */
 #ch-rail {
@@ -3698,12 +3561,14 @@ const STYLES_V7 = `
 #ch-content {
     flex: 1 1 auto; min-width: 0;
     display: flex; flex-direction: column;
-    max-height: calc(100vh - 40px); overflow-y: auto;
+    max-height: calc(100vh - 42px); overflow-y: auto;
     background-image:
         linear-gradient(var(--grid-line) 1px, transparent 1px),
         linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
     background-size: 22px 22px;
 }
+/* Scroll the column instead of squeezing its cards. */
+#ch-root #ch-content > * { flex-shrink: 0; }
 #ch-topbar {
     display:flex; align-items:center; justify-content:space-between;
     padding: 16px 18px 10px;
@@ -3737,9 +3602,15 @@ const STYLES_V7 = `
     background: var(--bg-item) !important; border: 1px solid var(--border) !important;
     border-radius: 14px !important; margin: 6px 18px !important; box-shadow: none !important;
 }
-#ch-eval-bar-wrapper { padding: 14px 16px !important; }
+#ch-root #ch-eval-bar-wrapper { padding: 14px 10px !important; }
 #ch-eval-bar-text { font-size: 24px !important; font-weight: 600 !important; color: var(--text) !important; letter-spacing: -0.01em; }
-#ch-eval-bar-track { background: var(--border) !important; }
+#ch-root #ch-eval-bar-track {
+    flex: 0 0 8px;
+    width: 100%;
+    background: color-mix(in srgb, var(--text) 20%, transparent);
+    border-radius: 4px;
+    overflow: hidden;
+}
 #ch-eval-bar-fill { background: var(--accent) !important; box-shadow: none !important; }
 #ch-opening-eco { background: var(--accent) !important; color: #fff !important; }
 
@@ -4213,7 +4084,7 @@ function showCrashRecoveryModal() {
     $('btn-crash-restore').onclick = async () => {
         const data = await chrome.storage.local.get(['appConfigBackup']);
         if (data.appConfigBackup) {
-            appConfig = data.appConfigBackup;
+            appConfig = mergeKnownSettings(data.appConfigBackup);
             await chrome.storage.local.set({ appConfig });
             applyConfigToEngine();
             await loadSettingsView();

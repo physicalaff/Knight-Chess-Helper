@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knight UI regression fixture</title>
+<link rel="stylesheet" href="../style.css">
+<style>body{margin:0;background:#302e2b;color:#eee;font:16px system-ui}main{padding:24px;max-width:580px}button,input,select{font:inherit}</style>
+<main><h1>UI regression fixture</h1><p>Real extension UI; mocked browser storage and engine. No game connection.</p></main>
+<script>
+const params = new URLSearchParams(location.search);
+const data = { appConfig: { lang: params.get('lang') || 'ru', telemetryEnabled: false } };
+if (params.has('setup')) delete data.appConfig.lang;
+window.fixtureMessages = [];
+window.fixtureErrors = [];
+addEventListener('error', event => fixtureErrors.push(event.message));
+addEventListener('unhandledrejection', event => fixtureErrors.push(String(event.reason)));
+window.chrome = {
+    runtime: {
+        getURL: path => new URL('../' + path, location.href).href,
+        getManifest: () => ({ version: '1.2.3' }),
+        sendMessage: async message => { fixtureMessages.push(message); return null; }
+    },
+    storage: { local: {
+        get: async keys => Object.fromEntries(keys.filter(key => key in data).map(key => [key, structuredClone(data[key])])),
+        set: async values => Object.assign(data, structuredClone(values)),
+        clear: async () => { for (const key of Object.keys(data)) delete data[key]; }
+    } }
+};
+window.chessHelperIntervals = { intervals: new Map(), register() {} };
+window.chessHelperEngine = {
+    updateConfig() {}, setElo() {}, getFEN: () => null, myColor: () => null,
+    getState: () => ({ thinking: false }), getFensFromController: () => []
+};
+</script>
+<script src="../analysis-core.js"></script>
+<script src="../stats.js"></script>
+<script src="../ui.js"></script>
+<script src="browser-ui-checks.js"></script>
+</html>

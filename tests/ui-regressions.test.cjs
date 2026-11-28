@@ -42,3 +42,23 @@ test('turning autoplay off invalidates an outstanding delayed move', () => {
     assert.equal(context.state.thinking, false);
     assert.equal(context.lastFen, '');
 });
+
+test('stored configuration and backups cannot resurrect removed keys', () => {
+    const context = vm.createContext({
+        appConfig: { lang: 'ru', elo: 1300, ...KnightAnalysis.settings() },
+        KnightAnalysis
+    });
+    const start = source.indexOf('function mergeKnownSettings(input)');
+    const end = source.indexOf('\nasync function init()', start);
+    vm.runInContext(source.slice(start, end), context);
+    context.input = { lang: 'en', elo: 1400, sfMode: true, muteVictorySound: false,
+        muteGreetingSound: false, muteSfMusic: false, autoplayMinSeconds: 2, autoplayMaxSeconds: 4 };
+    const merged = vm.runInContext('mergeKnownSettings(input)', context);
+    assert.equal(merged.lang, 'en');
+    assert.equal(merged.elo, 1400);
+    assert.equal(merged.autoplayMinSeconds, 2);
+    for (const key of ['sfMode', 'muteVictorySound', 'muteGreetingSound', 'muteSfMusic']) {
+        assert.equal(Object.hasOwn(merged, key), false);
+    }
+    assert.equal(vm.runInContext('mergeKnownSettings(null).lang', context), 'ru');
+});

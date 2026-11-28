@@ -107,7 +107,7 @@ Knight ships with a polished **theme switcher** in the Settings tab:
 - 🌙 **Dark** — the default near-black, indigo-accented interface.
 - ☀️ **Light** — a clean, bright variant for daytime use.
 
-There is also a **Rage / Shadow Fiend** visual style with a matte-red palette, an animated avatar and optional theme music (which auto-pauses when you switch tabs). It's purely cosmetic.
+Rage mode keeps its higher-strength controls and red accents. The interface has no music, greeting audio, or victory audio.
 
 [↑ Back to contents](#-contents)
 

@@ -3,8 +3,6 @@ import './uci-worker.js';
 
 const localEngine = new KnightUciWorker(() => new Worker('stockfish/stockfish.js'));
 let creatingOffscreen = null;
-let currentAudio = null;
-let activeMusicTabId = null;
 
 const isChrome = typeof chrome.offscreen !== 'undefined';
 
@@ -87,24 +85,6 @@ async function sendDailyPing() {
     }
 }
 
-function handleVisibilityChange(visible) {
-    if (currentAudio && currentAudio.src.includes('sf.mp3')) {
-        if (visible) {
-            currentAudio.play().catch(() => {});
-        } else {
-            currentAudio.pause();
-        }
-    }
-}
-
-function stopMusic() {
-    if (currentAudio) {
-        currentAudio.pause();
-        currentAudio.currentTime = 0;
-        currentAudio = null;
-    }
-}
-
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (sender && sender.id && sender.id !== chrome.runtime.id) return;
     if (message.target !== 'background') return;
@@ -126,61 +106,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             sendResponse(null);
         });
         return true;
-    }
-
-    if (message.type === 'SET_VISIBILITY') {
-        if (isChrome) {
-            setupOffscreen().then(() => {
-                chrome.runtime.sendMessage({
-                    target: 'offscreen',
-                    type: 'SET_VISIBILITY',
-                    visible: message.visible
-                });
-            });
-        } else {
-            handleVisibilityChange(message.visible);
-        }
-        return;
-    }
-
-    if (message.type === 'STOP_SOUND') {
-        if (isChrome) {
-            setupOffscreen().then(() => {
-                chrome.runtime.sendMessage({
-                    target: 'offscreen',
-                    type: 'STOP_SOUND'
-                }).catch(() => {});
-            });
-        } else {
-            stopMusic();
-        }
-        return;
-    }
-
-    if (message.type === 'PLAY_SOUND') {
-        if (message.sound === 'sf.mp3') {
-            activeMusicTabId = sender.tab?.id;
-        }
-        if (isChrome) {
-            setupOffscreen().then(() => {
-                chrome.runtime.sendMessage({
-                    target: 'offscreen',
-                    type: 'PLAY_SOUND',
-                    sound: message.sound,
-                    tabId: sender.tab?.id
-                });
-            });
-        } else {
-            try {
-                if (currentAudio && !currentAudio.paused && !currentAudio.ended) {
-                    return;
-                }
-                currentAudio = new Audio(chrome.runtime.getURL(`assets/${message.sound}`));
-                currentAudio.volume = 0.55;
-                currentAudio.play().catch(() => {});
-            } catch (_) {}
-        }
-        return;
     }
 
     if (message.type === 'ANALYZE') {
@@ -234,20 +159,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             requestId: message.requestId,
             data: message.data
         }).catch(() => {}); // tab may have been closed before the result arrived
-    }
-});
-
-chrome.tabs.onRemoved.addListener((tabId) => {
-    if (activeMusicTabId === tabId) {
-        activeMusicTabId = null;
-        if (isChrome) {
-            chrome.runtime.sendMessage({
-                target: 'offscreen',
-                type: 'STOP_SOUND'
-            }).catch(() => {});
-        } else {
-            stopMusic();
-        }
     }
 });
 
