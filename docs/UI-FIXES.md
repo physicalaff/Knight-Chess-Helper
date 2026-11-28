@@ -1,4 +1,4 @@
-# 1.2.2 — silent UI and panel fixes
+# Silent UI and panel fixes in 1.2.0
 
 - Removed the optional character theme, its animated image, music, greeting audio,
   victory audio, audio settings, and all background/offscreen audio handlers.

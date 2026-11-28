@@ -1,4 +1,4 @@
-# 1.2 local update
+# Knight Chess Helper 1.2.0
 
 - Chess.com only; no Lichess or Worldchess content-script adapters added.
 - Autoplay min/max delay in seconds (0–60), sampled uniformly once per move.

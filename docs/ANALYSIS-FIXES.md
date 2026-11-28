@@ -1,4 +1,4 @@
-# 1.2.1 bug fixes
+# Analysis lifecycle fixes in 1.2.0
 
 - Reduced stale-worker races: events from a terminated/replaced engine cannot
   resolve the active search. A failed `postMessage` immediately resolves an error.

@@ -17,7 +17,7 @@ addEventListener('unhandledrejection', event => fixtureErrors.push(String(event.
 window.chrome = {
     runtime: {
         getURL: path => new URL('../' + path, location.href).href,
-        getManifest: () => ({ version: '1.2.3' }),
+        getManifest: () => ({ version: '1.2.0' }),
         sendMessage: async message => { fixtureMessages.push(message); return null; }
     },
     storage: { local: {
