@@ -1,18 +1,12 @@
-<div align="center">
-
-<img width="1200" height="642" alt="image" src="https://github.com/user-attachments/assets/a3f6d875-3eef-4a68-9911-00b31c2fc135" />
-
-
 # Knight Chess Helper
 
-Update 1.2.0: wider position evaluation bar, the Knight logo in the round avatar,
-silent UI, adjustable autoplay delay, MultiPV candidate selection, and three ranked
-hint arrows. Includes the bundled Stockfish engine.
-See [feature notes](docs/UPDATE-1.2.md), [analysis fixes](docs/ANALYSIS-FIXES.md), and [UI fixes](docs/UI-FIXES.md).
+An open-source Chromium extension for chess study and practice against computer opponents on Chess.com. Stockfish runs in your browser and shows a position evaluation and up to three ranked, color-coded move arrows on the board.
 
-A local-first chess analysis assistant for Chess.com, powered by Stockfish WebAssembly.
+[Download v1.2.0](https://github.com/physicalaff/Knight-Chess-Helper/releases/latest) · [Installation](#installation) · [Project website](https://physicalaff.github.io/) · [Share feedback](https://github.com/physicalaff/Knight-Chess-Helper/discussions)
 
-Local · Open Source · Privacy-First · Manifest V3
+**New in 1.2.0:** ranked hint arrows, a wider evaluation bar, and a panel that fits smaller windows. See the [release notes](https://github.com/physicalaff/Knight-Chess-Helper/releases/tag/v1.2.0) for the full list of changes since 1.1.0.
+
+<div align="center">
 
 <p>
   <img src="https://img.shields.io/github/stars/physicalaff/Knight-Chess-Helper?style=for-the-badge&logo=github&color=7C84F2&labelColor=0A0A0B">
@@ -49,12 +43,11 @@ Local · Open Source · Privacy-First · Manifest V3
 
 Knight is a chess assistant built for analysis, study, opening preparation and post-game review directly inside your browser.
 
-It runs a local Stockfish WebAssembly engine — nothing is sent to a remote server, so analysis works offline and your data stays on your machine. The interface is designed with a focus on speed and clarity.
+Stockfish WebAssembly analyzes positions locally without a remote engine. Online opening lookups can send the current board position (FEN) to the Lichess Opening Explorer. Optional usage telemetry is separate and sends a randomly generated client ID once per day when enabled.
 
-- Local engine — no external API, full privacy
+- Bundled engine — no separate Stockfish installation or engine account
 - Real-time evaluation and principal variations
 - Redesigned dark and light themes
-- Privacy-first — your games never leave your machine
 
 ---
 
@@ -62,9 +55,9 @@ It runs a local Stockfish WebAssembly engine — nothing is sent to a remote ser
 
 | Feature | Description |
 |---|---|
-| Stockfish Engine | Local WebAssembly engine — private and offline-capable |
+| Stockfish Engine | WebAssembly analysis runs in the browser |
 | Position Strength | Live centipawn evaluation bar with a numeric readout |
-| Best-Move Hints | Visual arrows drawn on the board for study |
+| Best-Move Hints | Up to three numbered, color-coded arrows on the board |
 | Opening Book | Opening recognition and preparation suggestions |
 | Match Statistics | Offline tracking of moves, phases and game history |
 | Multi-Language | English and Russian out of the box |
@@ -173,7 +166,7 @@ Contributions are welcome.
 
 Knight is built for learning, analysis, opening preparation and reviewing your own games.
 
-Please use it responsibly and respect the Terms of Service of any platform where you play. Do not use Knight to gain an unfair advantage in live games against other people.
+On Chess.com, use engine assistance for study or practice against computer opponents, never in games against other people. See the [Chess.com Fair Play Policy](https://www.chess.com/legal/fair-play).
 
 ---
 
