@@ -1,6 +1,9 @@
 # Knight Chess Helper
 
 An open-source Chromium extension for chess study and practice against computer opponents on Chess.com. Stockfish runs in your browser and shows a position evaluation and up to three ranked, color-coded move arrows on the board.
+<div align="center">
+
+<img width="1200" height="642" alt="image" src="https://github.com/user-attachments/assets/a3f6d875-3eef-4a68-9911-00b31c2fc135" />
 
 [Download v1.2.0](https://github.com/physicalaff/Knight-Chess-Helper/releases/latest) · [Installation](#installation) · [Project website](https://physicalaff.github.io/) · [Share feedback](https://github.com/physicalaff/Knight-Chess-Helper/discussions)
 
