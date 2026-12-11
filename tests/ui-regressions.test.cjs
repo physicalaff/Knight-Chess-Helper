@@ -45,20 +45,32 @@ test('turning autoplay off invalidates an outstanding delayed move', () => {
 
 test('stored configuration and backups cannot resurrect removed keys', () => {
     const context = vm.createContext({
-        appConfig: { lang: 'ru', elo: 1300, ...KnightAnalysis.settings() },
+        appConfig: { lang: 'ru', elo: 1300, hintHotkey: '', ...KnightAnalysis.settings() },
         KnightAnalysis
     });
     const start = source.indexOf('function mergeKnownSettings(input)');
     const end = source.indexOf('\nasync function init()', start);
     vm.runInContext(source.slice(start, end), context);
-    context.input = { lang: 'en', elo: 1400, sfMode: true, muteVictorySound: false,
+    context.input = { lang: 'en', elo: 1400, hintHotkey: 'Ctrl+KeyH', sfMode: true, muteVictorySound: false,
         muteGreetingSound: false, muteSfMusic: false, autoplayMinSeconds: 2, autoplayMaxSeconds: 4 };
     const merged = vm.runInContext('mergeKnownSettings(input)', context);
     assert.equal(merged.lang, 'en');
     assert.equal(merged.elo, 1400);
+    assert.equal(merged.hintHotkey, 'Ctrl+KeyH');
     assert.equal(merged.autoplayMinSeconds, 2);
     for (const key of ['sfMode', 'muteVictorySound', 'muteGreetingSound', 'muteSfMusic']) {
         assert.equal(Object.hasOwn(merged, key), false);
     }
     assert.equal(vm.runInContext('mergeKnownSettings(null).lang', context), 'ru');
+});
+
+test('hint hotkey normalization keeps modifiers and ignores modifier-only presses', () => {
+    const start = source.indexOf('let hintHotkeyCapture = false;');
+    const end = source.indexOf('\nfunction mergeKnownSettings', start);
+    const context = vm.createContext({ t: key => key });
+    vm.runInContext(source.slice(start, end), context);
+
+    assert.equal(vm.runInContext("hotkeyFromEvent({ key: 'h', code: 'KeyH', ctrlKey: true, shiftKey: true })", context), 'Ctrl+Shift+KeyH');
+    assert.equal(vm.runInContext("formatHotkey('Ctrl+Shift+KeyH')", context), 'Ctrl + Shift + H');
+    assert.equal(vm.runInContext("hotkeyFromEvent({ key: 'Control', code: 'ControlLeft', ctrlKey: true })", context), '');
 });

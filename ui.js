@@ -27,6 +27,7 @@ let root, bubble, panel;
 let hintTimeout = null;
 const drag = { on: false, moved: false, ox: 0, oy: 0, ix: 0, iy: 0, vx: 0, vy: 0, lx: 0, ly: 0, lt: 0 };
 const moveLog = [];
+let matchHistory = [];
 
 const TRANSLATIONS = {
     ru: {
@@ -47,6 +48,17 @@ const TRANSLATIONS = {
         last_moves: "Последние ходы",
         clear: "очистить",
         hint: "Подсказка",
+        hint_hotkey: "Горячая клавиша подсказки",
+        hint_hotkey_set: "Назначить клавишу",
+        hint_hotkey_waiting: "Нажмите клавишу…",
+        hint_hotkey_none: "Не назначена",
+        hint_hotkey_clear: "Сбросить",
+        review_accuracy_white: "Точность белых",
+        review_accuracy_black: "Точность чёрных",
+        review_elo: "Примерный Elo за партию",
+        review_elo_note: "Приблизительная оценка по ходам в этой партии. Прочерк означает, что данных мало.",
+        review_empty: "Нет ходов для анализа этой партии.",
+        review_failed: "Не удалось оценить ходы. Попробуйте ещё раз.",
         analyzing: "Анализ",
         no_game: "Нет игры",
         analysis_failed: "Ошибка, повторите",
@@ -104,6 +116,17 @@ const TRANSLATIONS = {
         last_moves: "Last moves",
         clear: "clear",
         hint: "Show hint",
+        hint_hotkey: "Hint hotkey",
+        hint_hotkey_set: "Set key",
+        hint_hotkey_waiting: "Press a key…",
+        hint_hotkey_none: "Not set",
+        hint_hotkey_clear: "Clear",
+        review_accuracy_white: "White accuracy",
+        review_accuracy_black: "Black accuracy",
+        review_elo: "Estimated game Elo",
+        review_elo_note: "A rough estimate from this game's moves. A dash means there is too little data.",
+        review_empty: "There are no moves to review for this game.",
+        review_failed: "No moves could be evaluated. Try again.",
         analyzing: "Analyzing",
         no_game: "No game",
         analysis_failed: "Failed, retry",
@@ -164,6 +187,7 @@ let appConfig = {
     gameHistory: [],
     rageMode: false,
     bulletMode: false,
+    hintHotkey: '',
     autoNewGame: false,
     debugMode: false,
     theme: 'midnight',
@@ -201,6 +225,33 @@ function t(key) {
     return TRANSLATIONS[l][key] || key;
 }
 
+let hintHotkeyCapture = false;
+
+function hotkeyFromEvent(event) {
+    if (!event || ['Control', 'Shift', 'Alt', 'Meta'].includes(event.key)) return '';
+    const modifiers = [];
+    if (event.ctrlKey) modifiers.push('Ctrl');
+    if (event.altKey) modifiers.push('Alt');
+    if (event.shiftKey) modifiers.push('Shift');
+    if (event.metaKey) modifiers.push('Meta');
+    return [...modifiers, event.code || event.key].join('+');
+}
+
+function formatHotkey(hotkey) {
+    if (!hotkey) return t('hint_hotkey_none');
+    return hotkey.split('+').map(part => {
+        if (part.startsWith('Key')) return part.slice(3);
+        if (part.startsWith('Digit')) return part.slice(5);
+        if (part === 'Space') return 'Space';
+        if (part === 'Escape') return 'Esc';
+        return part.replace(/^Arrow/, '');
+    }).join(' + ');
+}
+
+function isEditableTarget(target) {
+    return !!target && (target.matches?.('input, textarea, select, [contenteditable="true"]') || target.isContentEditable);
+}
+
 function mergeKnownSettings(input) {
     const merged = { ...appConfig };
     if (input && typeof input === 'object' && !Array.isArray(input)) {
@@ -234,15 +285,7 @@ async function init() {
         }
 
         Object.assign(appConfig, KnightAnalysis.settings(appConfig));
-        const sessionData = await chrome.storage.local.get(['sessionActive']);
-        if (sessionData.sessionActive) {
-            setTimeout(showCrashRecoveryModal, 1000);
-        }
-        await chrome.storage.local.set({ sessionActive: true });
-        window.addEventListener('beforeunload', () => {
-            chrome.storage.local.set({ sessionActive: false });
-        });
-
+        matchHistory = (await window.chessHelperStats?.getStats())?.history ?? [];
         if (typeof appConfig.elo !== 'number' || isNaN(appConfig.elo)) {
             appConfig.elo = 1300;
         }
@@ -254,6 +297,9 @@ async function init() {
         }
         if (typeof appConfig.thinkVariance !== 'number' || isNaN(appConfig.thinkVariance)) {
             appConfig.thinkVariance = 1.0;
+        }
+        if (typeof appConfig.hintHotkey !== 'string') {
+            appConfig.hintHotkey = '';
         }
         if (typeof appConfig.games !== 'number' || isNaN(appConfig.games)) {
             appConfig.games = 0;
@@ -344,6 +390,35 @@ async function init() {
         });
 
         document.addEventListener('keydown', (e) => {
+            if (hintHotkeyCapture) {
+                e.preventDefault();
+                if (e.key === 'Escape') {
+                    appConfig.hintHotkey = '';
+                    hintHotkeyCapture = false;
+                } else {
+                    const hotkey = hotkeyFromEvent(e);
+                    if (hotkey) {
+                        appConfig.hintHotkey = hotkey;
+                        hintHotkeyCapture = false;
+                    }
+                }
+                saveSettings();
+                const bindButton = $('set-hint-hotkey');
+                const bindStatus = $('hint-hotkey-status');
+                if (bindButton) bindButton.textContent = hintHotkeyCapture
+                    ? t('hint_hotkey_waiting')
+                    : (appConfig.hintHotkey ? formatHotkey(appConfig.hintHotkey) : t('hint_hotkey_set'));
+                if (bindStatus) bindStatus.textContent = hintHotkeyCapture
+                    ? t('hint_hotkey_waiting')
+                    : (appConfig.hintHotkey ? formatHotkey(appConfig.hintHotkey) : t('hint_hotkey_none'));
+                return;
+            }
+            if (!e.repeat && appConfig.hintHotkey && !isEditableTarget(e.target)
+                && hotkeyFromEvent(e) === appConfig.hintHotkey) {
+                e.preventDefault();
+                $('ch-hint-btn')?.click();
+                return;
+            }
             if (e.ctrlKey && e.shiftKey && e.code === 'KeyD') {
                 e.preventDefault();
                 appConfig.debugMode = !appConfig.debugMode;
@@ -610,19 +685,21 @@ function panelHTML() {
         <div id="ch-analysis-results" class="hidden">
             <div id="ch-analysis-accuracy-cards" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
                 <div class="ch-analysis-acc-card white" style="background:rgba(0,0,0,0.3);border:1px solid var(--border);border-left:4px solid #fff;border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;align-items:center;gap:2px;">
-                    <span class="ch-acc-label" style="font-size:8px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">White Acc</span>
+                    <span class="ch-acc-label" style="font-size:8px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">${t('review_accuracy_white')}</span>
                     <span class="ch-acc-val" id="ch-acc-white" style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:800;color:var(--text);">-%</span>
+                    <small>${t('review_elo')}: <strong id="ch-elo-white">—</strong></small>
                 </div>
                 <div class="ch-analysis-acc-card black" style="background:rgba(0,0,0,0.3);border:1px solid var(--border);border-left:4px solid #60a5fa;border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;align-items:center;gap:2px;">
-                    <span class="ch-acc-label" style="font-size:8px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">Black Acc</span>
+                    <span class="ch-acc-label" style="font-size:8px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">${t('review_accuracy_black')}</span>
                     <span class="ch-acc-val" id="ch-acc-black" style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:800;color:var(--text);">-%</span>
+                    <small>${t('review_elo')}: <strong id="ch-elo-black">—</strong></small>
                 </div>
             </div>
+            <p class="ch-analysis-promo">${t('review_elo_note')}</p>
             
             <div class="ch-analysis-counters-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:14px;padding:10px;margin-bottom:12px;">
                 <div class="counter-col" style="display:flex;flex-direction:column;gap:4px;">
                     <span class="counter-header-tag w" style="font-size:10px;font-weight:800;text-align:center;text-transform:uppercase;color:#fff;border-bottom:1px solid var(--border);margin-bottom:4px;padding-bottom:2px;">White</span>
-                    <div class="counter-row brilliant" style="display:flex;justify-content:space-between;font-size:10px;color:#60a5fa;"><span class="badge" style="font-weight:700;">Brilliant</span><strong id="cnt-w-brilliant">0</strong></div>
                     <div class="counter-row best" style="display:flex;justify-content:space-between;font-size:10px;color:#10b981;"><span class="badge" style="font-weight:700;">Best</span><strong id="cnt-w-best">0</strong></div>
                     <div class="counter-row excellent" style="display:flex;justify-content:space-between;font-size:10px;color:#34d399;"><span class="badge" style="font-weight:700;">Excellent</span><strong id="cnt-w-excellent">0</strong></div>
                     <div class="counter-row good" style="display:flex;justify-content:space-between;font-size:10px;color:#9ca3af;"><span class="badge" style="font-weight:700;">Good</span><strong id="cnt-w-good">0</strong></div>
@@ -632,7 +709,6 @@ function panelHTML() {
                 </div>
                 <div class="counter-col" style="display:flex;flex-direction:column;gap:4px;">
                     <span class="counter-header-tag b" style="font-size:10px;font-weight:800;text-align:center;text-transform:uppercase;color:#60a5fa;border-bottom:1px solid var(--border);margin-bottom:4px;padding-bottom:2px;">Black</span>
-                    <div class="counter-row brilliant" style="display:flex;justify-content:space-between;font-size:10px;color:#60a5fa;"><span class="badge" style="font-weight:700;">Brilliant</span><strong id="cnt-b-brilliant">0</strong></div>
                     <div class="counter-row best" style="display:flex;justify-content:space-between;font-size:10px;color:#10b981;"><span class="badge" style="font-weight:700;">Best</span><strong id="cnt-b-best">0</strong></div>
                     <div class="counter-row excellent" style="display:flex;justify-content:space-between;font-size:10px;color:#34d399;"><span class="badge" style="font-weight:700;">Excellent</span><strong id="cnt-b-excellent">0</strong></div>
                     <div class="counter-row good" style="display:flex;justify-content:space-between;font-size:10px;color:#9ca3af;"><span class="badge" style="font-weight:700;">Good</span><strong id="cnt-b-good">0</strong></div>
@@ -740,6 +816,15 @@ function panelHTML() {
                 <option value="minimal">Minimalist 📃</option>
                 <option value="system">System Theme 💻</option>
             </select>
+        </div>
+
+        <div class="settings-group">
+            <label class="settings-label">${t('hint_hotkey')}</label>
+            <div style="display:flex;gap:6px;align-items:center;">
+                <button class="settings-btn" id="set-hint-hotkey" type="button" style="flex:1;">${appConfig.hintHotkey ? formatHotkey(appConfig.hintHotkey) : t('hint_hotkey_set')}</button>
+                <button class="settings-btn" id="clear-hint-hotkey" type="button" title="${t('hint_hotkey_clear')}" aria-label="${t('hint_hotkey_clear')}" style="width:42px;">×</button>
+            </div>
+            <small id="hint-hotkey-status" style="display:block;margin-top:6px;color:var(--text-muted);">${appConfig.hintHotkey ? formatHotkey(appConfig.hintHotkey) : t('hint_hotkey_none')}</small>
         </div>
 
         <div id="custom-sliders" class="hidden">
@@ -1164,211 +1249,7 @@ function bindEvents() {
     $('ch-log-clear').onclick = () => { moveLog.length = 0; renderLog(); };
 
     
-    const startAnalysisBtn = $('ch-start-analysis-btn');
-    if (startAnalysisBtn) {
-            startAnalysisBtn.onclick = async () => {
-                let fens = null;
-                try {
-                    fens = window.chessHelperEngine?.getFensFromController?.();
-                } catch (_) {}
-                
-                if (!fens || fens.length < 2) {
-                    const stored = await chrome.storage.local.get(['gameFens']);
-                    fens = stored.gameFens || window.chessHelperGameFENs || [];
-                }
-
-                if (!fens || fens.length < 2) {
-                    alert(appConfig.lang === 'ru' 
-                        ? 'Нет сохраненных ходов для этой партии. Сыграйте сначала хотя бы несколько ходов или откройте игру с историей ходов!' 
-                        : 'No moves recorded for this match. Play at least a few moves first or open a game with moves history!');
-                    return;
-                }
-
-            startAnalysisBtn.classList.add('hidden');
-            $('ch-analysis-progress').classList.remove('hidden');
-            $('ch-analysis-results').classList.add('hidden');
-
-            const movesAnalysis = [];
-            let whiteCPLSum = 0;
-            let whiteMovesCount = 0;
-            let blackCPLSum = 0;
-            let blackMovesCount = 0;
-
-            const counters = {
-                w: { brilliant: 0, best: 0, excellent: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
-                b: { brilliant: 0, best: 0, excellent: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 }
-            };
-
-            // Helper: decode FEN piece placement into an 8×8 grid.
-            function parseFenToGrid(fen) {
-                const rows = fen.split(' ')[0].split('/');
-                const grid = Array(8).fill(null).map(() => Array(8).fill(null));
-                for (let r = 0; r < 8; r++) {
-                    let c = 0;
-                    for (const ch of (rows[r] || '')) {
-                        if (/\d/.test(ch)) c += parseInt(ch);
-                        else grid[r][c++] = ch;
-                    }
-                }
-                return grid;
-            }
-
-            // Helper: derive the UCI move string (e.g. "e2e4", "e7e8q") by
-            // comparing two consecutive FEN positions. Returns null on failure.
-            function deriveMoveFromFens(fenBefore, fenAfter) {
-                try {
-                    const activePrev = fenBefore.split(' ')[1] || 'w';
-                    const before = parseFenToGrid(fenBefore);
-                    const after  = parseFenToGrid(fenAfter);
-                    const isWhite = activePrev === 'w';
-                    const lost = [], gained = [];
-                    for (let r = 0; r < 8; r++) {
-                        for (let c = 0; c < 8; c++) {
-                            if (before[r][c] !== after[r][c]) {
-                                const sq = 'abcdefgh'[c] + String(8 - r);
-                                if (before[r][c]) lost.push({ sq, piece: before[r][c] });
-                                if (after[r][c])  gained.push({ sq, piece: after[r][c] });
-                            }
-                        }
-                    }
-                    const myPieces = isWhite ? 'PNBRQK' : 'pnbrqk';
-                    const from = lost.find(d => myPieces.includes(d.piece));
-                    const to   = gained.find(a =>
-                        isWhite ? a.piece === a.piece.toUpperCase()
-                                : a.piece === a.piece.toLowerCase());
-                    if (!from || !to) return null;
-                    // Promotion: pawn reaches last rank and changes type.
-                    const promo = (from.piece.toLowerCase() === 'p' && to.piece.toLowerCase() !== 'p')
-                        ? to.piece.toLowerCase() : '';
-                    return from.sq + to.sq + promo;
-                } catch (_) { return null; }
-            }
-
-            const total = fens.length;
-            let prevEval = 0.3; 
-
-            for (let i = 0; i < total; i++) {
-                const pct = Math.round((i / total) * 100);
-                $('ch-analysis-progress-bar-fill').style.width = `${pct}%`;
-                $('ch-analysis-progress-text').textContent = appConfig.lang === 'ru' 
-                    ? `Анализ хода ${i + 1} из ${total}...` 
-                    : `Analyzing move ${i + 1} of ${total}...`;
-
-                const fen = fens[i];
-                const parsed = fen.split(' ');
-                const activeCol = parsed[1];
-                const prevActiveCol = activeCol === 'w' ? 'b' : 'w';
-                
-                const analysis = await window.chessHelperEngine.analyze(fen, 10);
-                const currentEval = analysis.eval || 0;
-
-                if (i > 0) {
-                    let diff = 0;
-                    if (prevActiveCol === 'w') {
-                        diff = currentEval - prevEval;
-                    } else {
-                        diff = prevEval - currentEval;
-                    }
-
-                    const cpl = Math.max(0, -diff * 100); 
-                    if (prevActiveCol === 'w') {
-                        whiteCPLSum += cpl;
-                        whiteMovesCount++;
-                    } else {
-                        blackCPLSum += cpl;
-                        blackMovesCount++;
-                    }
-
-                    let cls = 'excellent';
-                    if (diff >= 0.5) {
-                        cls = 'brilliant';
-                        counters[prevActiveCol].brilliant++;
-                    } else if (diff >= -0.05) {
-                        cls = 'best';
-                        counters[prevActiveCol].best++;
-                    } else if (diff >= -0.2) {
-                        cls = 'excellent';
-                        counters[prevActiveCol].excellent++;
-                    } else if (diff >= -0.5) {
-                        cls = 'good';
-                        counters[prevActiveCol].good++;
-                    } else if (diff >= -1.0) {
-                        cls = 'inaccuracy';
-                        counters[prevActiveCol].inaccuracy++;
-                    } else if (diff >= -2.0) {
-                        cls = 'mistake';
-                        counters[prevActiveCol].mistake++;
-                    } else {
-                        cls = 'blunder';
-                        counters[prevActiveCol].blunder++;
-                    }
-
-                    const moveNum = Math.floor((i - 1) / 2) + 1;
-                    const prefix = prevActiveCol === 'w' ? `${moveNum}. ` : `${moveNum}... `;
-                    // Derive the actual move played between the two positions;
-                    // fall back to the engine's suggestion only if derivation fails.
-                    const actualMove = deriveMoveFromFens(fens[i - 1], fens[i]);
-                    const notation = actualMove
-                        ? actualMove.toUpperCase()
-                        : (analysis.best ? analysis.best.toUpperCase() : '??');
-
-                    movesAnalysis.push({
-                        notation: prefix + notation,
-                        bestMove: analysis.best,
-                        cls: cls,
-                        eval: currentEval,
-                        player: prevActiveCol
-                    });
-                }
-
-                prevEval = currentEval;
-            }
-
-            
-            const whiteAcc = whiteMovesCount > 0 ? Math.round(Math.max(0, Math.min(100, 100 - (whiteCPLSum / whiteMovesCount) * 0.45))) : 100;
-            const blackAcc = blackMovesCount > 0 ? Math.round(Math.max(0, Math.min(100, 100 - (blackCPLSum / blackMovesCount) * 0.45))) : 100;
-
-            $('ch-acc-white').textContent = `${whiteAcc}%`;
-            $('ch-acc-black').textContent = `${blackAcc}%`;
-
-            for (const col of ['w', 'b']) {
-                for (const cls of ['brilliant', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder']) {
-                    $(`cnt-${col}-${cls}`).textContent = counters[col][cls];
-                }
-            }
-
-            const list = $('ch-analysis-moves-list');
-            list.innerHTML = movesAnalysis.map(m => {
-                const classLabels = {
-                    brilliant: appConfig.lang === 'ru' ? 'Блестящий' : 'Brilliant',
-                    best: appConfig.lang === 'ru' ? 'Лучший' : 'Best',
-                    excellent: appConfig.lang === 'ru' ? 'Отличный' : 'Excellent',
-                    good: appConfig.lang === 'ru' ? 'Хороший' : 'Good',
-                    inaccuracy: appConfig.lang === 'ru' ? 'Неточность' : 'Inaccuracy',
-                    mistake: appConfig.lang === 'ru' ? 'Ошибка' : 'Mistake',
-                    blunder: appConfig.lang === 'ru' ? 'Зевок' : 'Blunder'
-                };
-                return `
-                    <div class="ch-analysis-move-row ${m.cls}" data-move-best="${m.bestMove}">
-                        <span class="ch-an-move-text">${esc(m.notation)}</span>
-                        <span class="ch-an-move-badge ${m.cls}">${classLabels[m.cls]}</span>
-                        <span class="ch-an-move-eval">${m.eval > 0 ? '+' : ''}${m.eval.toFixed(1)}</span>
-                    </div>
-                `;
-            }).join('');
-
-            list.querySelectorAll('.ch-analysis-move-row').forEach(row => {
-                row.onclick = () => {
-                    const best = row.getAttribute('data-move-best');
-                    if (best) drawArrow(best);
-                };
-            });
-
-            $('ch-analysis-progress').classList.add('hidden');
-            $('ch-analysis-results').classList.remove('hidden');
-            startAnalysisBtn.classList.remove('hidden');
-        };
-    }
+    $('ch-start-analysis-btn').onclick = runGameReview;
 
     const tabDevEl = $('tab-mode-developer');
     if (tabDevEl) {
@@ -1400,6 +1281,82 @@ function bindEvents() {
     const devConsoleCont = $('ch-dev-console-container');
     if (devConsoleCont) {
         devConsoleCont.classList.toggle('hidden', !appConfig.devEngineConsole);
+    }
+}
+
+async function runGameReview(event) {
+    const engine = window.chessHelperEngine;
+    const nodes = {
+        start: event.currentTarget, progress: $('ch-analysis-progress'), results: $('ch-analysis-results'),
+        fill: $('ch-analysis-progress-bar-fill'), status: $('ch-analysis-progress-text'),
+        list: $('ch-analysis-moves-list')
+    };
+    if (!engine || nodes.start.disabled) return;
+    const controller = engine.getFensFromController?.();
+    const fens = KnightAnalysis.reviewPositions(controller?.length >= 2 ? controller : (window.chessHelperGameFENs || []));
+    if (fens.length < 2) {
+        showNotification(t('review_empty'), 'info');
+        return;
+    }
+
+    nodes.start.disabled = true;
+    nodes.progress.classList.remove('hidden');
+    nodes.results.classList.add('hidden');
+    nodes.fill.style.width = '0%';
+    const moves = [];
+    const ru = appConfig.lang === 'ru';
+    const path = window.location.pathname;
+    let previous = null;
+    try {
+        for (let i = 0; i < fens.length; i++) {
+            if (!nodes.start.isConnected || window.location.pathname !== path) return;
+            nodes.status.textContent = ru ? `\u041f\u043e\u0437\u0438\u0446\u0438\u044f ${i + 1} / ${fens.length}` : `Position ${i + 1} / ${fens.length}`;
+            const fen = fens[i];
+            const current = KnightAnalysis.validFen(fen) ? await engine.analyze(fen, 10) : null;
+            if (current?.cancelled || !nodes.start.isConnected || window.location.pathname !== path) return;
+            if (i > 0) {
+                const move = KnightAnalysis.reviewMove(fens[i - 1], fen, previous, current);
+                if (move) moves.push({ ...move, ply: i - 1 });
+            }
+            previous = current;
+            nodes.fill.style.width = `${Math.round((i + 1) / fens.length * 100)}%`;
+        }
+        if (!moves.length) {
+            showNotification(t('review_failed'), 'error');
+            return;
+        }
+        for (const [color, label] of [['w', 'white'], ['b', 'black']]) {
+            const summary = KnightAnalysis.reviewSummary(moves, color);
+            $(`ch-acc-${label}`).textContent = summary.accuracy === null ? '\u2014' : `${summary.accuracy}%`;
+            $(`ch-elo-${label}`).textContent = summary.elo === null ? '\u2014' : `\u2248 ${summary.elo}`;
+            for (const grade of KnightAnalysis.grades) {
+                $(`cnt-${color}-${grade}`).textContent = moves.filter(move => move.color === color && move.grade === grade).length;
+            }
+        }
+        const labels = ru ? ['\u041b\u0443\u0447\u0448\u0438\u0439', '\u041e\u0442\u043b\u0438\u0447\u043d\u044b\u0439', '\u0425\u043e\u0440\u043e\u0448\u0438\u0439', '\u041d\u0435\u0442\u043e\u0447\u043d\u043e\u0441\u0442\u044c', '\u041e\u0448\u0438\u0431\u043a\u0430', '\u0417\u0435\u0432\u043e\u043a']
+            : ['Best', 'Excellent', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'];
+        const [, initialTurn, , , , initialMove] = fens[0]?.split(' ') ?? [];
+        nodes.list.replaceChildren(...moves.map(move => {
+            const number = (Number(initialMove) || 1) + Math.floor((move.ply + (initialTurn === 'b' ? 1 : 0)) / 2);
+            const notation = `${number}${move.color === 'w' ? '.' : '...'} ${move.move.toUpperCase()}`;
+            const rating = move.score.mate ? `${move.score.mate < 0 ? '-' : ''}#${move.score.terminal ? '' : Math.abs(move.score.mate)}`
+                : `${move.score.eval > 0 ? '+' : ''}${move.score.eval.toFixed(1)}`;
+            const row = el('div', { className: `ch-analysis-move-row ${move.grade}` });
+            row.innerHTML = `<span class="ch-an-move-text">${notation}</span>
+                <span class="ch-an-move-badge ${move.grade}">${labels[KnightAnalysis.grades.indexOf(move.grade)]}</span>
+                <span class="ch-an-move-eval">${rating}</span>`;
+            row.onclick = () => {
+                if (KnightAnalysis.positionKey(engine.getFEN()) === KnightAnalysis.positionKey(move.before)) drawArrow(move.bestMove);
+            };
+            return row;
+        }));
+        nodes.results.classList.remove('hidden');
+    } catch (error) {
+        console.error('[ch:ui] Review failed:', error);
+        showNotification(t('review_failed'), 'error');
+    } finally {
+        nodes.progress.classList.add('hidden');
+        nodes.start.disabled = false;
     }
 }
 
@@ -1467,6 +1424,29 @@ async function loadSettingsView() {
     $('set-auto-new-game').checked = appConfig.autoNewGame;
     $('set-debug-mode').checked = appConfig.debugMode || false;
     $('set-ui-theme').value = appConfig.theme || 'midnight';
+
+    const hintHotkeyButton = $('set-hint-hotkey');
+    const clearHintHotkeyButton = $('clear-hint-hotkey');
+    const syncHintHotkey = () => {
+        if (hintHotkeyButton) hintHotkeyButton.textContent = appConfig.hintHotkey
+            ? formatHotkey(appConfig.hintHotkey)
+            : t('hint_hotkey_set');
+        const status = $('hint-hotkey-status');
+        if (status) status.textContent = hintHotkeyCapture
+            ? t('hint_hotkey_waiting')
+            : (appConfig.hintHotkey ? formatHotkey(appConfig.hintHotkey) : t('hint_hotkey_none'));
+    };
+    if (hintHotkeyButton) hintHotkeyButton.onclick = () => {
+        hintHotkeyCapture = true;
+        syncHintHotkey();
+    };
+    if (clearHintHotkeyButton) clearHintHotkeyButton.onclick = async () => {
+        hintHotkeyCapture = false;
+        appConfig.hintHotkey = '';
+        await saveSettings();
+        syncHintHotkey();
+    };
+    syncHintHotkey();
 
     $('ch-bullet-toggle').checked = appConfig.bulletMode;
     $('ch-bullet-indicator').classList.toggle('active', appConfig.bulletMode);
@@ -1561,6 +1541,8 @@ async function loadSettingsView() {
     toggleSet('set-debug-mode', 'debugMode');
 
     const statsData = (await window.chessHelperStats?.getStats()) || { wins: 0, games: 0, history: [] };
+    matchHistory = statsData.history;
+    renderHistory();
     $('stat-games').textContent = statsData.games;
     const wr = statsData.games > 0 ? Math.round((statsData.wins / statsData.games) * 100) : 0;
     $('stat-winrate').textContent = `${wr}%`;
@@ -1861,7 +1843,7 @@ function renderLog() {
 function renderHistory() {
     const list = $('ch-history-list');
     if (!list) return;
-    const history = appConfig.gameHistory || [];
+    const history = matchHistory;
     if (!history.length) {
         list.innerHTML = `<span class="ch-history-empty">${appConfig.lang === 'ru' ? 'Нет сыгранных игр' : 'No games played yet'}</span>`;
         return;
@@ -1879,22 +1861,25 @@ function renderHistory() {
             resText = appConfig.lang === 'ru' ? 'ПОРАЖЕНИЕ' : 'LOSS';
         }
 
-        const colorText = g.color === 'White' 
+        const colorText = g.color === 'w'
             ? (appConfig.lang === 'ru' ? 'Белые' : 'White')
             : (appConfig.lang === 'ru' ? 'Черные' : 'Black');
         
         let changeTag = '';
-        if (g.eloChange !== undefined && g.eloChange !== 0) {
+        if (Number.isInteger(g.eloChange) && g.eloChange !== 0) {
             const isPlus = g.eloChange > 0;
             changeTag = `<span class="ch-history-elo-change ${isPlus ? 'plus' : 'minus'}">${isPlus ? '+' : ''}${parseInt(g.eloChange)}</span>`;
         }
 
+        const date = new Date(g.playedAt).toLocaleString(appConfig.lang === 'ru' ? 'ru-RU' : 'en-US', {
+            month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+        });
         return `
             <div class="ch-history-row">
                 <span class="ch-history-res ${resClass}">${resText}</span>
                 <span class="ch-history-color">${colorText}</span>
-                <span class="ch-history-elo">⚡ ${parseInt(g.elo)} ${changeTag}</span>
-                <span class="ch-history-date">${esc(g.date)}</span>
+                <span class="ch-history-elo">${Number.isInteger(g.playerRating) ? `⚡ ${g.playerRating}` : '—'} ${changeTag}</span>
+                <span class="ch-history-date">${esc(date)}</span>
             </div>
         `;
     }).join('');
@@ -1981,405 +1966,60 @@ function clickElement(el) {
     }
 }
 
+function readGameResult(modal, color) {
+    const stats = window.chessHelperStats;
+    if (!stats || !modal || !['w', 'b'].includes(color)) return null;
+    const usernameSelector = '[data-username], .user-username-component, .user-username, .user-tagline-username, .username';
+    const readName = node => {
+        const label = node?.matches(usernameSelector) ? node : node?.querySelector(usernameSelector);
+        return (label?.getAttribute('data-username') || label?.textContent || '').trim();
+    };
+    const myName = readName(document.querySelector('.player-bottom, .player-bottom-component, .board-layout-bottom, [data-testid="player-bottom"]'));
+    const opponent = readName(document.querySelector('.player-top, .player-top-component, .board-layout-top, [data-testid="player-top"]'));
+    if (myName && opponent && myName.toLowerCase() === opponent.toLowerCase()) return null;
+
+    const rowSelector = '.game-over-player-component, .game-over-player, .game-over-player-row, .game-over-modal-player, .game-over-player-row-component';
+    const rows = [...modal.querySelectorAll(rowSelector)].filter(row => !row.querySelector(rowSelector));
+    const findRow = name => {
+        if (!name) return null;
+        const matches = rows.filter(row => readName(row).toLowerCase() === name.toLowerCase());
+        return matches.length === 1 ? matches[0] : null;
+    };
+    const myRow = findRow(myName);
+    const opponentRow = findRow(opponent);
+    const titleSelector = '.game-over-header-title, .game-over-title, .game-over-header-title-component, .board-modal-header-title, .game-over-modal-title, [data-testid="game-over-title"]';
+    const titles = modal.matches(titleSelector) ? [modal] : [...modal.querySelectorAll(titleSelector)];
+    const results = new Set(titles.map(title => stats.matchResult(title.textContent, color, myName, opponent)).filter(Boolean));
+    const winner = row => row?.matches('.winner, .game-over-player-winner, [data-result="win"]')
+        || Boolean(row?.querySelector('.game-over-player-crown, .game-over-crown'));
+    if (myRow && opponentRow && winner(myRow) !== winner(opponentRow)) {
+        results.add(winner(myRow) ? 'WIN' : 'LOSS');
+    }
+    if (results.size !== 1) return null;
+
+    const rating = myRow?.querySelector('.user-tag-rating, .player-rating, .player-rating-value');
+    const change = myRow?.querySelector('.rating-change-plus, .rating-change-minus, .player-rating-change-value, .player-rating-change, .rating-change-up, .rating-change-down');
+    return {
+        color,
+        result: [...results][0],
+        playerRating: stats.parseRating(rating?.textContent),
+        eloChange: stats.parseRatingChange(change?.textContent)
+    };
+}
+
 async function onGameOverDetected(detail) {
     try {
-        console.log('[ch:ui] onGameOverDetected triggered:', detail);
-        const modalText = String(detail?.modalText || '').toLowerCase();
-        const docText = document.body.textContent.toLowerCase();
-        
-        
-        let myUsername = '';
-        let opponentUsername = '';
-        try {
-            const b = document.querySelector('wc-chess-board, .board, chess-board');
-            if (b) {
-                const gameObj = b.game || b.controller?.game || b.controller;
-                if (gameObj) {
-                    const whiteUser = gameObj.players?.white?.username || gameObj.players?.white?.name || gameObj.whitePlayer?.username || gameObj.whitePlayer?.name;
-                    const blackUser = gameObj.players?.black?.username || gameObj.players?.black?.name || gameObj.blackPlayer?.username || gameObj.blackPlayer?.name;
-                    
-                    if (whiteUser && blackUser) {
-                        const myColor = window.chessHelperEngine?.myColor() || 'w';
-                        if (myColor === 'w') {
-                            myUsername = whiteUser;
-                            opponentUsername = blackUser;
-                        } else {
-                            myUsername = blackUser;
-                            opponentUsername = whiteUser;
-                        }
-                    }
-                }
-            }
-        } catch (_) {}
-
-        if (!myUsername) {
-            try {
-                const bottomSelectors = [
-                    '.player-bottom [data-username]',
-                    '.board-layout-bottom [data-username]',
-                    '.player-bottom .user-username-component',
-                    '.board-layout-bottom .user-username-component',
-                    '.player-bottom .user-username',
-                    '.board-layout-bottom .user-username',
-                    '.player-bottom .username',
-                    '.board-layout-bottom .username',
-                    '.player-bottom .user-tagline-username',
-                    '.board-layout-bottom .user-tagline-username',
-                    '[data-testid="player-bottom"] .user-username-component',
-                    '[data-control-name="player-bottom"] .user-username-component'
-                ];
-                for (const sel of bottomSelectors) {
-                    const el = document.querySelector(sel);
-                    if (el) {
-                        myUsername = el.getAttribute('data-username') || el.textContent.trim();
-                        if (myUsername) break;
-                    }
-                }
-
-                const topSelectors = [
-                    '.player-top [data-username]',
-                    '.board-layout-top [data-username]',
-                    '.player-top .user-username-component',
-                    '.board-layout-top .user-username-component',
-                    '.player-top .user-username',
-                    '.board-layout-top .user-username',
-                    '.player-top .username',
-                    '.board-layout-top .username',
-                    '.player-top .user-tagline-username',
-                    '.board-layout-top .user-tagline-username',
-                    '[data-testid="player-top"] .user-username-component',
-                    '[data-control-name="player-top"] .user-username-component'
-                ];
-                for (const sel of topSelectors) {
-                    const el = document.querySelector(sel);
-                    if (el) {
-                        opponentUsername = el.getAttribute('data-username') || el.textContent.trim();
-                        if (opponentUsername) break;
-                    }
-                }
-            } catch (_) {}
-        }
-
-        if (myUsername) {
-            myUsername = myUsername.replace(/\s*\(\d+\)\s*$/, '').trim();
-        }
-        if (opponentUsername) {
-            opponentUsername = opponentUsername.replace(/\s*\(\d+\)\s*$/, '').trim();
-        }
-        console.log(`[ch:ui] Resolved usernames: My: "${myUsername}", Opponent: "${opponentUsername}"`);
-
-        let eloChange = 0;
-        let finalElo = 0;
-        let outcome = 'DRAW'; 
-        let parsedOutcome = false;
-
-        
-        const gameOverContainer = document.querySelector(
-            '.game-over-modal-container, .board-modal-container, .game-over-header-component, ' + 
-            '.board-modal-modal, .game-over-dialog, .game-over-modal, [data-behavior="game-over-modal"], ' +
-            '.game-over-modal-content, .board-layout-sidebar, .sidebar-component, .game-over-sidebar, ' +
-            '.game-over-pane, .sidebar-game-over, .live-game-over-component, .game-over-dialog-content, ' +
-            '[class*="game-over-modal"], [class*="board-modal"], [data-testid*="game-over"]'
-        ) || document;
-
-        
-        const playerRows = gameOverContainer.querySelectorAll(
-            '.game-over-player-component, .game-over-player, .game-over-row, .game-over-player-row, ' +
-            '.game-over-modal-player, .player-row, .game-over-player-row-component, .game-over-player-component-layout'
-        );
-
-        let myRow = null;
-        let oppRow = null;
-
-        if (myUsername && playerRows.length > 0) {
-            for (const row of playerRows) {
-                if (row.textContent.toLowerCase().includes(myUsername.toLowerCase())) {
-                    myRow = row;
-                    break;
-                }
-            }
-        }
-
-        
-        if (!myRow && opponentUsername && playerRows.length > 0) {
-            for (const row of playerRows) {
-                if (!row.textContent.toLowerCase().includes(opponentUsername.toLowerCase())) {
-                    myRow = row;
-                    break;
-                }
-            }
-        }
-
-        if (playerRows.length >= 2) {
-            if (myRow) {
-                oppRow = Array.from(playerRows).find(row => row !== myRow);
-            } else {
-                oppRow = playerRows[0];
-                myRow = playerRows[1];
-            }
-        } else if (playerRows.length === 1) {
-            myRow = playerRows[0];
-        }
-
-        
-        if (!parsedOutcome) {
-            try {
-                const headerEl = document.querySelector(
-                    '.game-over-header-title, .game-over-header, .game-over-title, ' +
-                    '.game-over-header-title-component, .board-modal-header-title, ' +
-                    '.game-over-modal-title, [class*="game-over-header-title"], [class*="game-over-title"], [class*="game-over-modal-title"]'
-                );
-                if (headerEl) {
-                    const headerText = headerEl.textContent.toLowerCase();
-                    const winHeaders = ['вы выиграли', 'you won', 'victory', 'победа', 'победил', 'выиграл', 'congratulations', 'поздравляем', 'победили'];
-                    const lossHeaders = ['вы проиграли', 'you lost', 'defeat', 'поражение', 'проиграл', 'уступил', 'проиграли'];
-                    const drawHeaders = ['ничья', 'draw', 'stalemate', 'пат', 'ничьей'];
-                    
-                    if (winHeaders.some(kw => headerText.includes(kw))) {
-                        outcome = 'WIN';
-                        parsedOutcome = true;
-                        console.log('[ch:ui] Scraped WIN via game-over header text');
-                    } else if (lossHeaders.some(kw => headerText.includes(kw))) {
-                        outcome = 'LOSS';
-                        parsedOutcome = true;
-                        console.log('[ch:ui] Scraped LOSS via game-over header text');
-                    } else if (drawHeaders.some(kw => headerText.includes(kw))) {
-                        outcome = 'DRAW';
-                        parsedOutcome = true;
-                        console.log('[ch:ui] Scraped DRAW via game-over header text');
-                    }
-                }
-            } catch (_) {}
-        }
-
-        
-        if (!parsedOutcome) {
-            try {
-                let myCrown = false;
-                let oppCrown = false;
-                if (myRow) {
-                    myCrown = !!myRow.querySelector('.crown, .icon-crown, [data-icon="crown"], .game-over-player-crown, .game-over-crown, img[src*="crown"], .player-crown');
-                }
-                if (oppRow) {
-                    oppCrown = !!oppRow.querySelector('.crown, .icon-crown, [data-icon="crown"], .game-over-player-crown, .game-over-crown, img[src*="crown"], .player-crown');
-                }
-                
-                if (myCrown && !oppCrown) {
-                    outcome = 'WIN';
-                    parsedOutcome = true;
-                    console.log('[ch:ui] Scraped WIN via bottom player crown icon');
-                } else if (oppCrown && !myCrown) {
-                    outcome = 'LOSS';
-                    parsedOutcome = true;
-                    console.log('[ch:ui] Scraped LOSS via top player crown icon');
-                }
-            } catch (_) {}
-        }
-
-        
-        if (!parsedOutcome) {
-            try {
-                let myWinClass = false;
-                let oppWinClass = false;
-                if (myRow) {
-                    myWinClass = myRow.classList.contains('winner') || myRow.classList.contains('win') || 
-                                 myRow.classList.contains('won') || !!myRow.querySelector('.winner, .win, .won');
-                }
-                if (oppRow) {
-                    oppWinClass = oppRow.classList.contains('winner') || oppRow.classList.contains('win') || 
-                                  oppRow.classList.contains('won') || !!oppRow.querySelector('.winner, .win, .won');
-                }
-
-                if (myWinClass && !oppWinClass) {
-                    outcome = 'WIN';
-                    parsedOutcome = true;
-                    console.log('[ch:ui] Scraped WIN via winner class on player row');
-                } else if (oppWinClass && !myWinClass) {
-                    outcome = 'LOSS';
-                    parsedOutcome = true;
-                    console.log('[ch:ui] Scraped LOSS via winner class on opponent row');
-                }
-            } catch (_) {}
-        }
-
-        
-        const targetContainer = myRow || gameOverContainer;
-        const plusEl = targetContainer.querySelector('.rating-change-plus, .player-rating-change.plus, .player-rating-change-value.plus, .rating-change-up');
-        const minusEl = targetContainer.querySelector('.rating-change-minus, .player-rating-change.minus, .player-rating-change-value.minus, .rating-change-down');
-
-        if (plusEl) {
-            eloChange = parseInt(plusEl.textContent.trim().replace(/[^\d]/g, '')) || 0;
-        } else if (minusEl) {
-            eloChange = -(parseInt(minusEl.textContent.trim().replace(/[^\d]/g, '')) || 0);
-        } else {
-            const txt = targetContainer.textContent;
-            const plusMatch = txt.match(/\+(\d+)/);
-            const minusMatch = txt.match(/\-(\d+)/);
-            if (plusMatch) {
-                eloChange = parseInt(plusMatch[1]) || 0;
-            } else if (minusMatch) {
-                eloChange = -(parseInt(minusMatch[1])) || 0;
-            }
-        }
-
-        if (!parsedOutcome && eloChange !== 0) {
-            if (eloChange > 0) {
-                outcome = 'WIN';
-                parsedOutcome = true;
-                console.log('[ch:ui] Scraped WIN via positive ELO rating change');
-            } else if (eloChange < 0) {
-                outcome = 'LOSS';
-                parsedOutcome = true;
-                console.log('[ch:ui] Scraped LOSS via negative ELO rating change');
-            }
-        }
-
-        
-        if (!parsedOutcome) {
-            const textSources = [
-                document.querySelector('.game-over-header-title, .game-over-header, .game-over-title, .game-over-header-title-component')?.textContent,
-                document.querySelector('.game-over-header-subtitle, .game-over-status, .game-over-result')?.textContent,
-                document.querySelector('.board-modal-header-title, .game-over-modal-title')?.textContent,
-                modalText,
-                myRow?.textContent,
-                gameOverContainer.textContent
-            ].filter(Boolean).map(t => String(t).toLowerCase());
-
-            const winKeywords = [
-                'victory', 'won', 'victorious', 'winner', 'win', 'you won', 'you are victorious', 'white won', 'black won', 'congratulations',
-                'победа', 'выиграл', 'выиграли', 'выиграна', 'победил', 'победили', 'победил(а)', 'вы победили', 'победитель', 'поздравляем',
-                'соперник сдался', 'сдался', 'opponent resigned', 'by resignation', 'resigned', 'resignation', 'вы выиграли', 'вы выиграли!', 'you won!'
-            ];
-            const lossKeywords = [
-                'defeat', 'lost', 'loser', 'you lost', 'white lost', 'black lost',
-                'поражение', 'проиграл', 'проиграли', 'проиграна', 'уступил', 'уступили', 'проигрыш', 'проигравший',
-                'вы сдались', 'сдались', 'you resigned', 'вы проиграли', 'вы проиграли!', 'you lost!'
-            ];
-            const drawKeywords = [
-                'draw', 'stalemate', 'insufficient', 'repetition', 'agreement', 'agreed', 'timeout vs insufficient',
-                'ничья', 'пат', 'мат невозможен', 'согласие', 'недостаточно материала', 'повторение', 'ничьей'
-            ];
-
-            let winMatchCount = 0;
-            let lossMatchCount = 0;
-            let drawMatchCount = 0;
-
-            for (const text of textSources) {
-                for (const kw of winKeywords) {
-                    if (text.includes(kw)) winMatchCount++;
-                }
-                for (const kw of lossKeywords) {
-                    if (text.includes(kw)) lossMatchCount++;
-                }
-                for (const kw of drawKeywords) {
-                    if (text.includes(kw)) drawMatchCount++;
-                }
-            }
-
-            console.log(`[ch:ui] Keyword Matches: Wins=${winMatchCount}, Losses=${lossMatchCount}, Draws=${drawMatchCount}`);
-
-            if (winMatchCount > lossMatchCount && winMatchCount > drawMatchCount) {
-                outcome = 'WIN';
-                parsedOutcome = true;
-                console.log('[ch:ui] Scraped WIN via Win Keywords dictionary');
-            } else if (lossMatchCount > winMatchCount && lossMatchCount > drawMatchCount) {
-                outcome = 'LOSS';
-                parsedOutcome = true;
-                console.log('[ch:ui] Scraped LOSS via Loss Keywords dictionary');
-            } else if (drawMatchCount > winMatchCount && drawMatchCount > lossMatchCount) {
-                outcome = 'DRAW';
-                parsedOutcome = true;
-                console.log('[ch:ui] Scraped DRAW via Draw Keywords dictionary');
-            }
-        }
-
-        
-        if (!parsedOutcome) {
-            const combinedText = docText + ' ' + modalText;
-            const myColor = window.chessHelperEngine?.myColor() || 'w';
-            
-            const isWhiteWon = combinedText.includes('white won') || combinedText.includes('белые выиграли') || combinedText.includes('белые победили');
-            const isBlackWon = combinedText.includes('black won') || combinedText.includes('черные выиграли') || combinedText.includes('черные победили');
-            
-            if (isWhiteWon) {
-                outcome = (myColor === 'w') ? 'WIN' : 'LOSS';
-                parsedOutcome = true;
-                console.log(`[ch:ui] Resolved color victory (White Won, myColor=${myColor}) -> ${outcome}`);
-            } else if (isBlackWon) {
-                outcome = (myColor === 'b') ? 'WIN' : 'LOSS';
-                parsedOutcome = true;
-                console.log(`[ch:ui] Resolved color victory (Black Won, myColor=${myColor}) -> ${outcome}`);
-            }
-        }
-
-        
-        if (!parsedOutcome && oppRow) {
-            const oppPlus = oppRow.querySelector('.rating-change-plus, .player-rating-change.plus, .player-rating-change-value.plus, .rating-change-up');
-            const oppMinus = oppRow.querySelector('.rating-change-minus, .player-rating-change.minus, .player-rating-change-value.minus, .rating-change-down');
-            let oppEloChange = 0;
-            if (oppPlus) {
-                oppEloChange = parseInt(oppPlus.textContent.trim().replace(/[^\d]/g, '')) || 0;
-            } else if (oppMinus) {
-                oppEloChange = -(parseInt(oppMinus.textContent.trim().replace(/[^\d]/g, '')) || 0);
-            }
-            
-            if (oppEloChange > 0) {
-                outcome = 'LOSS';
-                parsedOutcome = true;
-                console.log('[ch:ui] Scraped LOSS via opponent positive ELO rating change');
-            } else if (oppEloChange < 0) {
-                outcome = 'WIN';
-                parsedOutcome = true;
-                console.log('[ch:ui] Scraped WIN via opponent negative ELO rating change');
-            }
-        }
-
-        
-        const ratingEl = targetContainer.querySelector('.user-tag-rating, .player-rating, .rating, .player-rating-value');
-        if (ratingEl) {
-            finalElo = parseInt(ratingEl.textContent.replace(/[^\d]/g, '')) || 0;
-        } else {
-            const ratingMatch = targetContainer.textContent.match(/\((\d+)\)/);
-            if (ratingMatch) {
-                finalElo = parseInt(ratingMatch[1]) || 0;
-            }
-        }
-
-        if (!finalElo) {
-            try {
-                const eloEl = document.querySelector('.player-bottom .user-tag-rating, .player-bottom-component .user-tag-rating, .player-bottom .player-rating, .board-layout-bottom .user-tag-rating, .player-bottom [class*="rating"]');
-                if (eloEl) {
-                    finalElo = parseInt(eloEl.textContent.replace(/[^\d]/g, '')) || 0;
-                }
-            } catch (_) {}
-        }
-
-        console.log(`[ch:ui] Game Outcome Resolved: ${outcome}, ELO Change: ${eloChange}, Final ELO: ${finalElo}`);
-        // addGame is async — await it so the storage write finishes before we
-        // try to re-render the history. (The function never throws; errors are
-        // caught internally.)
-        await window.chessHelperStats?.addGame(outcome, eloChange, finalElo);
-        // Sync the updated game history back into the local appConfig object so
-        // renderHistory() sees the new entry without a page reload.
-        try {
-            const fresh = await chrome.storage.local.get(['appConfig']);
-            if (fresh.appConfig) {
-                appConfig.games       = fresh.appConfig.games       ?? appConfig.games;
-                appConfig.wins        = fresh.appConfig.wins        ?? appConfig.wins;
-                appConfig.elo         = fresh.appConfig.elo         ?? appConfig.elo;
-                appConfig.gameHistory = fresh.appConfig.gameHistory ?? appConfig.gameHistory;
-            }
-        } catch (_) {}
-    } catch (e) {
-        console.error('[ch:ui] Error during game over processing:', e);
-    } finally {
+        const record = readGameResult(detail?.modal, detail?.color);
+        if (!record) return;
+        const stats = await window.chessHelperStats.addGame({ ...record, gameId: detail.gameId });
+        if (!stats) return;
+        matchHistory = stats.history;
+        renderHistory();
         moveLog.length = 0;
         renderLog();
-        renderHistory(); // safe to call directly — addGame is already awaited above
-        window.chessHelperEngine?.reset();
-        if (appConfig.autoNewGame) {
-            triggerAutoNewGame();
-        }
+        if (appConfig.autoNewGame) triggerAutoNewGame();
+    } catch (error) {
+        console.error('[ch:ui] Could not save match history:', error);
     }
 }
 
@@ -3434,15 +3074,6 @@ const STYLES = `
 .ch-toast.info { border-left: 3px solid #60a5fa; }
 .ch-toast.success { border-left: 3px solid #7C84F2; }
 .ch-toast.error { border-left: 3px solid #ff3366; }
-#ch-crash-modal {
-    position: fixed;
-    top: 0; left: 0; width: 100vw; height: 100vh;
-    background: rgba(0,0,0,0.6);
-    z-index: 10000000;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
 #ch-command-palette {
     position: fixed;
     top: 20%;
@@ -4066,35 +3697,6 @@ function bindOverlayHeaderEvents() {
             updateDebugOverlay();
         };
     }
-}
-
-function showCrashRecoveryModal() {
-    const modal = el('div', { id: 'ch-crash-modal' });
-    modal.innerHTML = `
-        <div class="ch-crash-content" style="background:rgba(15,16,22,0.95);border:1px solid rgba(255,255,255,0.1);border-radius:16px;padding:20px;width:260px;box-shadow:0 20px 50px rgba(0,0,0,0.8);backdrop-filter:blur(20px);font-family:\'Outfit\',sans-serif;color:#fff;">
-            <div style="font-weight:800;font-size:14px;color:#ff3366;margin-bottom:8px;display:flex;align-items:center;gap:6px;">⚠️ Crash Detected</div>
-            <div style="font-size:11px;color:var(--text-sub);margin-bottom:16px;line-height:1.4;">Knight unexpectedly stopped. Restore previous session?</div>
-            <div style="display:flex;gap:8px;">
-                <button id="btn-crash-restore" style="flex:1;background:#10b981;color:#fff;border:none;border-radius:8px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;">Restore</button>
-                <button id="btn-crash-discard" style="flex:1;background:rgba(255,255,255,0.06);color:var(--text-sub);border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;">Discard</button>
-            </div>
-        </div>
-    `;
-    document.body.appendChild(modal);
-    $('btn-crash-restore').onclick = async () => {
-        const data = await chrome.storage.local.get(['appConfigBackup']);
-        if (data.appConfigBackup) {
-            appConfig = mergeKnownSettings(data.appConfigBackup);
-            await chrome.storage.local.set({ appConfig });
-            applyConfigToEngine();
-            await loadSettingsView();
-        }
-        modal.remove();
-        showNotification('Session restored', 'success');
-    };
-    $('btn-crash-discard').onclick = () => {
-        modal.remove();
-    };
 }
 
 function showCommandPalette() {

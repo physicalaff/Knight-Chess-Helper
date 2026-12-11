@@ -82,6 +82,27 @@ window.runKnightUiChecks = async () => {
             assert(d.getElementById('ch-avatar-logo').src === avatar.src, 'Rage mode replaced the Knight logo');
             d.getElementById('tab-mode-regular').click();
             assert(!visible('ch-bullet-row'), 'Regular bullet row not hidden');
+            if (width === 1000 && height === 700) {
+                const fens = [
+                    'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+                    'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
+                    'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2'
+                ];
+                w.chessHelperEngine.getFensFromController = () => fens;
+                w.chessHelperEngine.analyze = async fen => ({ best: fen === fens[0] ? 'e2e4' : 'e7e5', eval: 0 });
+                d.getElementById('tab-mode-analysis').click();
+                const start = d.getElementById('ch-start-analysis-btn');
+                start.click();
+                for (let tries = 0; start.disabled && tries < 120; tries++) await new Promise(resolve => requestAnimationFrame(resolve));
+                assert(visible('ch-analysis-results'), 'Review did not show results');
+                for (const side of ['white', 'black']) {
+                    assert(d.getElementById(`ch-acc-${side}`).textContent === '100%', `${side} accuracy missing`);
+                    assert(d.getElementById(`ch-elo-${side}`).textContent === '—', `${side} Elo shown for one move`);
+                }
+                const moves = d.getElementById('ch-analysis-moves-list').textContent;
+                assert(moves.includes('E2E4') && moves.includes('E7E5'), 'Review did not show the played moves');
+                d.getElementById('tab-mode-regular').click();
+            }
             assert(!/Shadow Fiend|Mute Victory|Mute Greeting|Отключить звук|Музыка SF/i.test(d.getElementById('ch-root').textContent), 'Removed settings present');
             assert(w.fixtureMessages.length === 0, 'UI emitted sound/network messages');
             assert(w.fixtureErrors.length === 0, w.fixtureErrors.join('\n'));

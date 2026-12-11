@@ -77,10 +77,96 @@
             const moves = depth === undefined ? [] : [...this.depths.get(depth).values()].sort((a, b) => a.rank - b.rank)
                 .filter(m => !seen.has(m.move) && seen.add(m.move));
             const primary = moves.find(m => m.move === best) || moves[0];
-            return { best: MOVE.test(best || '') ? best : null, eval: primary?.eval ?? 0,
-                mate: primary?.mate ?? null, moves, terminal: best === '(none)' || best === '0000' };
+            return { best, eval: primary?.eval ?? 0, mate: primary?.mate ?? null, moves, scored: Boolean(primary) };
         }
     }
 
-    scope.KnightAnalysis = { MOVE, validFen, settings, sampleDelay, chooseMove, parseInfo, Variations };
+    const grades = ['best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder'];
+    const positionKey = fen => typeof fen === 'string' ? fen.split(' ').slice(0, 2).join(' ') : '';
+
+    function reviewPositions(fens) {
+        return fens.filter((fen, index) => index === 0 || positionKey(fen) !== positionKey(fens[index - 1]));
+    }
+
+    function playedMove(before, after) {
+        if (!validFen(before) || !validFen(after)) return null;
+        const color = before.split(' ')[1];
+        if (after.split(' ')[1] === color) return null;
+        const expand = fen => [...fen.split(' ')[0].replace(/\//g, '').replace(/[1-8]/g, n => '.'.repeat(Number(n)))];
+        const first = expand(before), next = expand(after);
+        const ours = piece => (color === 'w' ? /^[A-Z]$/ : /^[a-z]$/).test(piece);
+        const changed = first.map((piece, i) => piece !== next[i] ? i : -1).filter(i => i >= 0);
+        const lost = changed.filter(i => ours(first[i]) && !ours(next[i]));
+        const gained = changed.filter(i => !ours(first[i]) && ours(next[i]));
+        const square = i => 'abcdefgh'[i % 8] + (8 - Math.floor(i / 8));
+        if (changed.length === 4 && lost.length === 2 && gained.length === 2) {
+            const king = lost.find(i => first[i].toLowerCase() === 'k');
+            const destination = gained.find(i => next[i].toLowerCase() === 'k');
+            const rank = color === 'w' ? '1' : '8';
+            if (king !== undefined && destination !== undefined && square(king) === `e${rank}`) {
+                const file = square(destination)[0];
+                const rookFrom = lost.find(i => first[i].toLowerCase() === 'r');
+                const rookTo = gained.find(i => next[i].toLowerCase() === 'r');
+                if (rookFrom !== undefined && rookTo !== undefined && (
+                    (file === 'c' && square(rookFrom) === `a${rank}` && square(rookTo) === `d${rank}`)
+                    || (file === 'g' && square(rookFrom) === `h${rank}` && square(rookTo) === `f${rank}`)
+                )) return square(king) + square(destination);
+            }
+            return null;
+        }
+        if (lost.length !== 1 || gained.length !== 1 || changed.length > 3) return null;
+        const [from] = lost, [to] = gained;
+        const piece = first[from].toLowerCase(), landed = next[to].toLowerCase();
+        if (next[from] !== '.' || first[to].toLowerCase() === 'k') return null;
+        if (changed.length === 3) {
+            const capture = changed.find(i => i !== from && i !== to);
+            const step = color === 'w' ? -8 : 8;
+            if (piece !== 'p' || first[to] !== '.' || first[capture] !== (color === 'w' ? 'p' : 'P')
+                || next[capture] !== '.' || capture !== to - step || Math.abs(to - from - step) !== 1) return null;
+        }
+        const promotion = piece === 'p' && /^[qrbn]$/.test(landed) && square(to)[1] === (color === 'w' ? '8' : '1');
+        if (piece !== landed && !promotion) return null;
+        return square(from) + square(to) + (promotion ? landed : '');
+    }
+
+    // Bounded score for grading moves. The sigmoid reduces noise when a game is already decided.
+    function expectedPoints(score, color) {
+        if (!score || score.error || score.scored === false) return null;
+        const sign = color === 'w' ? 1 : -1;
+        if (Number.isFinite(score.mate) && score.mate !== 0) return score.mate * sign > 0 ? 1 : 0;
+        if (!Number.isFinite(score.eval)) return null;
+        return 1 / (1 + Math.exp(-0.7 * score.eval * sign));
+    }
+
+    function reviewMove(before, after, previous, current) {
+        const move = playedMove(before, after);
+        if (!move || !MOVE.test(previous?.best || '')) return null;
+        const color = before.split(' ')[1];
+        const best = expectedPoints(previous, color);
+        const playedScore = previous.moves?.find(line => line.move === move) || current;
+        const played = expectedPoints(playedScore, color);
+        if (best === null || played === null) return null;
+        const loss = move === previous.best ? 0 : Math.max(0, best - played);
+        const grade = move === previous.best || loss <= 0.01 ? 'best' : loss <= 0.035 ? 'excellent'
+            : loss <= 0.075 ? 'good' : loss <= 0.14 ? 'inaccuracy' : loss <= 0.24 ? 'mistake' : 'blunder';
+        const accuracy = 100 * Math.exp(-4 * loss);
+        const informative = best > 0.05 && best < 0.95 && (previous.moves?.length ?? 0) > 1;
+        return { move, color, grade, accuracy, informative, score: playedScore, bestMove: previous.best, before };
+    }
+
+    function reviewSummary(moves, color) {
+        const side = moves.filter(move => move.color === color);
+        const average = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+        const accuracy = side.length ? Math.round(average(side.map(move => move.accuracy))) : null;
+        const informative = side.filter(move => move.informative).map(move => move.accuracy);
+        // A conservative, uncalibrated estimate from one game. Shrink small samples
+        // toward the midpoint and round so the UI does not imply precise ratings.
+        const weight = informative.length / (informative.length + 12);
+        const elo = informative.length < 10 ? null
+            : Math.round((1450 + weight * (average(informative) - 80) * 55) / 100) * 100;
+        return { accuracy, elo: elo === null ? null : Math.max(400, Math.min(2800, elo)) };
+    }
+
+    scope.KnightAnalysis = { MOVE, validFen, settings, sampleDelay, chooseMove, parseInfo, Variations,
+        grades, positionKey, reviewPositions, playedMove, reviewMove, reviewSummary };
 })(globalThis);

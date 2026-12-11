@@ -67,6 +67,18 @@
                 if (this.send(`position fen ${this.active.fen}`)) this.send(`go depth ${this.active.depth}`);
                 return;
             }
+            const terminalScore = /^(?:info depth 0 score )(mate|cp) 0$/.exec(line);
+            if (terminalScore && (this.phase === 'search' || this.phase === 'stopping')) {
+                // The bundled build emits only a score when a position has no legal moves.
+                // Dispose of the session so a possible late bestmove cannot reach a new search.
+                const worker = this.worker;
+                this.worker = null;
+                try { worker?.terminate(); } catch (_) {}
+                const mate = terminalScore[1] === 'mate'
+                    ? (this.active.fen.split(' ')[1] === 'w' ? -1 : 1) : null;
+                this.finish({ terminal: true, best: null, eval: 0, mate, moves: [], scored: true });
+                return;
+            }
             if (this.phase === 'stopping') {
                 if (line.startsWith('bestmove ')) this.finish({ error: true, cancelled: true, best: null, moves: [] });
                 return;

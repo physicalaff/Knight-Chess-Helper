@@ -77,6 +77,10 @@ The whole panel is available in both **dark** and **light** themes (see [Themes]
 | 📊 **Analysis** | A dedicated panel for stepping through a game's key moments and evaluations. |
 | 〈〉 **Developer** | Diagnostics and debug information for contributors. |
 
+In **Analysis**, Knight grades the moves actually played and shows accuracy and an approximate performance Elo for each side. A dash means there were too few positions to estimate Elo. This estimate only describes that game and is separate from the account rating and the engine strength setting.
+
+**Match History** shows results Knight can verify from the game-over message. Each game is counted once while its ID is retained, and missing account ratings are shown as a dash. Older, unverified history is kept on disk but excluded from the new history and counters.
+
 [↑ Back to contents](#-contents)
 
 ---
@@ -84,6 +88,8 @@ The whole panel is available in both **dark** and **light** themes (see [Themes]
 ## ⚙️ Settings & Strength Presets
 
 Open **Settings** from the gear icon at the bottom of the left rail. From here you can choose your language, theme, and engine strength.
+
+Use **Hint hotkey** to assign any key or key combination to the hint action. Click **Set key**, press the desired key, and then use it directly on the board without opening the panel. The binding is ignored while you type in a text field.
 
 Strength presets adjust how deeply and how strongly the engine plays — handy when you want a training partner around your own level rather than full-strength Stockfish:
 

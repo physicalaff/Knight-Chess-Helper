@@ -33,6 +33,7 @@ window.chessHelperIntervals = {
 
     let lastGameId = '';
     let lastPlayersKey = '';
+    let localGameId = `local:${crypto.randomUUID()}`;
 
     function getPlayerUsernames() {
         let bottomUser = '';
@@ -129,13 +130,17 @@ window.chessHelperIntervals = {
 
     function getGameId() {
         try {
-            const match = window.location.pathname.match(/\/game\/(live|daily|computer)\/(\d+)/);
-            if (match) return match[2];
+            const match = window.location.pathname.match(/^\/game\/(live|daily|computer)\/(\d+)(?:\/|$)/);
+            if (match) return `${match[1]}:${match[2]}`;
             
             const boardEl = board();
             if (boardEl) {
                 const id = boardEl.getAttribute('data-game-id') || boardEl.getAttribute('data-gameid');
-                if (id) return id;
+                if (/^\d+$/.test(id || '')) {
+                    const type = window.location.pathname.includes('computer') ? 'computer'
+                        : window.location.pathname.includes('daily') ? 'daily' : 'live';
+                    return `${type}:${id}`;
+                }
             }
         } catch (_) {}
         return '';
@@ -154,12 +159,12 @@ window.chessHelperIntervals = {
         const currentPlayersKey = getPlayersKey();
         
         let changed = false;
-        if (currentGameId && lastGameId && currentGameId !== lastGameId) {
+        if (lastGameId && currentGameId !== lastGameId) {
             console.log(`[ch:engine] New game detected by ID change: ${lastGameId} -> ${currentGameId}`);
             lastGameId = currentGameId;
             lastPlayersKey = currentPlayersKey;
             changed = true;
-        } else if (currentPlayersKey && lastPlayersKey && currentPlayersKey !== lastPlayersKey) {
+        } else if (!currentGameId && currentPlayersKey && lastPlayersKey && currentPlayersKey !== lastPlayersKey) {
             console.log(`[ch:engine] New game detected by players change: ${lastPlayersKey} -> ${currentPlayersKey}`);
             lastPlayersKey = currentPlayersKey;
             lastGameId = currentGameId;
@@ -174,9 +179,11 @@ window.chessHelperIntervals = {
         }
         
         if (changed) {
+            localGameId = `local:${crypto.randomUUID()}`;
+            gameOverObservation = null;
             window.chessHelperGameFENs = [];
             try {
-                await chrome.storage.local.set({ gameFens: [], gameId: currentGameId });
+                if (currentGameId) await chrome.storage.local.set({ gameFens: [], gameId: currentGameId });
             } catch (_) {}
             window.chessHelperEngine?.reset();
         }
@@ -214,7 +221,6 @@ window.chessHelperIntervals = {
         quickMoveStreak: 0,
         thinking: false,
         lastMove: null,
-        gameEnded: false,
         distractionTriggeredThisGame: false
     };
 
@@ -222,6 +228,44 @@ window.chessHelperIntervals = {
     const clamp  = (v, a, b) => Math.max(a, Math.min(b, v));
     const rnd    = (a, b) => a + Math.random() * (b - a);
     const rndInt = (a, b) => Math.floor(rnd(a, b));
+
+    // The ELO slider is a gameplay-strength control. Keep the target move
+    // quality tied to it instead of letting fast modes silently select the
+    // engine's best move every time.
+    function skillRatio() {
+        return clamp((Number(cfg.elo) - 1000) / 1500, 0, 1);
+    }
+
+    function skillErrorRates() {
+        const level = skillRatio();
+        // Match the existing 1500-ish defaults, then taper errors as the
+        // slider approaches the strongest Rage value.
+        const blunderBase = level <= 1 / 3
+            ? 0.08 - level * 0.12
+            : 0.04 - (level - 1 / 3) * 0.0525;
+        const mistakeBase = level <= 1 / 3
+            ? 0.30 - level * 0.45
+            : 0.15 - (level - 1 / 3) * 0.1875;
+        const configuredBlunders = Number.isFinite(Number(cfg.blunders)) ? Number(cfg.blunders) : 0.04;
+        const configuredMistakes = Number.isFinite(Number(cfg.mistakes)) ? Number(cfg.mistakes) : 0.15;
+        // Custom humanization settings can tune the result, but cannot turn a
+        // 1500 profile into a perfect engine by setting errors to zero.
+        const blunderScale = clamp(configuredBlunders / 0.04, 0.75, 1.5);
+        const mistakeScale = clamp(configuredMistakes / 0.15, 0.75, 1.5);
+        return {
+            blunder: clamp(blunderBase * blunderScale, 0, 0.25),
+            mistake: clamp(mistakeBase * mistakeScale, 0, 0.65)
+        };
+    }
+
+    function candidateLimit() {
+        const configured = Math.max(1, Math.round(Number(cfg.topMoveCount) || 10));
+        // Lower ratings may choose from more engine candidates; high ratings
+        // converge on the principal variation. This keeps randomTopMoves from
+        // turning a 1500 profile into a near-perfect game.
+        const byElo = Math.round(10 - skillRatio() * 9);
+        return Math.max(1, Math.min(configured, byElo));
+    }
 
     function gauss(mean, std) {
         const u = Math.max(1e-10, 1 - Math.random());
@@ -658,11 +702,11 @@ window.chessHelperIntervals = {
     }
 
     async function pickMove(fen, main) {
-        if (cfg.randomTopMoves) return KnightAnalysis.chooseMove(main, cfg);
-        if (cfg.bulletMode) return main.best;
+        if (!main?.best) return null;
+        const { blunder, mistake } = skillErrorRates();
         const r = Math.random();
 
-        if (r < cfg.blunders) {
+        if (r < blunder) {
             // Blunder path: use a very shallow search. Do NOT fall through to
             // the mistake branch on analysis failure — return main.best instead
             // so a failed analysis doesn't silently produce a "mistake" move.
@@ -674,11 +718,17 @@ window.chessHelperIntervals = {
         // Always reset justBlundered when we're outside the blunder range.
         state.justBlundered = false;
 
-        if (r < cfg.blunders + cfg.mistakes) {
+        if (r < blunder + mistake) {
             const w = await analyze(fen, 3);
             if (w && w.best) return w.best;
         }
 
+        if (cfg.randomTopMoves) {
+            return KnightAnalysis.chooseMove(main, {
+                ...cfg,
+                topMoveCount: candidateLimit()
+            });
+        }
         return main.best;
     }
 
@@ -875,7 +925,7 @@ window.chessHelperIntervals = {
                 const snap = fen;
                 let currentDepth = cfg.depth;
                 if (cfg.randDepthEnabled) {
-                    currentDepth = clamp(cfg.depth + rndInt(-2, 2), 3, 10);
+                    currentDepth = clamp(cfg.depth + rndInt(-2, 2), 3, 12);
                 }
                 analyze(snap, currentDepth).then(a => {
                     if (generation === runGeneration && a.best && getFEN() === snap) prefetch = { fen: snap, data: a };
@@ -911,9 +961,12 @@ window.chessHelperIntervals = {
             if (!bk) {
                 let currentDepth = cfg.depth;
                 if (cfg.bulletMode) {
-                    currentDepth = 5;
+                    // Bullet trades some search time for speed, but keeps the
+                    // selected ELO meaningful instead of always searching at
+                    // the same fixed strength.
+                    currentDepth = clamp(cfg.depth - 1, 3, 10);
                 } else if (cfg.randDepthEnabled) {
-                    currentDepth = clamp(cfg.depth + rndInt(-2, 2), 3, 10);
+                    currentDepth = clamp(cfg.depth + rndInt(-2, 2), 3, 12);
                 }
                 state.depth = currentDepth;
                 engine = (prefetch?.fen === stableFen) ? prefetch.data : await analyze(stableFen, currentDepth);
@@ -971,49 +1024,50 @@ window.chessHelperIntervals = {
         }
     }
 
-    function checkGameOver() {
-        const gameOverModal = Array.from(document.querySelectorAll(
-            '.game-over-modal-container, .board-modal-container, .game-over-header-component, ' + 
-            '.board-modal-modal, .game-over-dialog, .game-over-modal, [data-behavior="game-over-modal"], ' +
-            '.board-modal-content, .game-over-header-title, [class*="game-over-modal"], [class*="board-modal"], [data-testid*="game-over"]'
-        )).find(el => el.offsetWidth > 0 && el.offsetHeight > 0);
-        
-        if (gameOverModal && !state.gameEnded) {
-            state.gameEnded = true;
-            setTimeout(() => {
-                const updatedModal = Array.from(document.querySelectorAll(
-                    '.game-over-modal-container, .board-modal-container, .game-over-header-component, ' + 
-                    '.board-modal-modal, .game-over-dialog, .game-over-modal, [data-behavior="game-over-modal"], ' +
-                    '.board-modal-content, .game-over-header-title, [class*="game-over-modal"], [class*="board-modal"], [data-testid*="game-over"]'
-                )).find(el => el.offsetWidth > 0 && el.offsetHeight > 0) || gameOverModal;
-                handleGameOver(updatedModal);
-            }, 180);
-        } else if (!gameOverModal) {
-            state.gameEnded = false;
-        }
+    const resultModalSelector = '.game-over-modal-container, .board-modal-modal, .game-over-dialog, .game-over-modal, [data-behavior="game-over-modal"], [data-testid="game-over-modal"]';
+    const startPosition = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+    let gameOverObservation = null;
+
+    function resultModal() {
+        const visible = el => el.offsetWidth > 0 && el.offsetHeight > 0;
+        return [...document.querySelectorAll(resultModalSelector)].find(visible)
+            || [...document.querySelectorAll('.game-over-header-title, [data-testid="game-over-title"]')].find(visible);
     }
 
-    function handleGameOver(modal) {
-        window.dispatchEvent(new CustomEvent('ch:gameover', { detail: { modalText: modal.textContent } }));
+    function checkGameOver() {
+        if (!/^\/(?:game\/(?:live|daily|computer)\/\d+|play(?:\/(?:computer|online))?)(?:\/|$)/.test(window.location.pathname)) return;
+        const modal = resultModal();
+        if (!modal) return;
+        const siteId = getGameId();
+        const gameId = siteId || localGameId;
+        if (!siteId && (window.chessHelperGameFENs?.length ?? 0) < 2) return;
+        const text = modal.textContent;
+        if (gameOverObservation?.gameId !== gameId || gameOverObservation.modal !== modal || gameOverObservation.text !== text) {
+            gameOverObservation = { gameId, modal, text, since: Date.now(), sent: false };
+        }
+        if (gameOverObservation.sent || Date.now() - gameOverObservation.since < 500) return;
+        gameOverObservation.sent = true;
+        window.dispatchEvent(new CustomEvent('ch:gameover', { detail: { modal, gameId, color: myColor() } }));
     }
 
     async function recordFEN(fen) {
-        if (!fen) return;
-        if (!window.chessHelperGameFENs) window.chessHelperGameFENs = [];
-        const history = window.chessHelperGameFENs;
-        const parts = fen.split(' ');
-        const piecesKey = parts[0];
-        
-        try {
-            const isStartPos = piecesKey === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
-            if (isStartPos) {
-                window.chessHelperGameFENs = [fen];
-                await chrome.storage.local.set({ gameFens: [fen], gameId: getGameId() });
-            } else if (history.length === 0 || history[history.length - 1].split(' ')[0] !== piecesKey) {
-                history.push(fen);
-                await chrome.storage.local.set({ gameFens: history, gameId: getGameId() });
-            }
-        } catch (_) {}
+        if (!KnightAnalysis.validFen(fen)) return;
+        const previous = window.chessHelperGameFENs || [];
+        const [pieces, turn] = fen.split(' ');
+        const gameId = getGameId();
+        const starting = pieces === startPosition && turn === 'w';
+        if (starting && previous.length > 1) {
+            if (gameId || !gameOverObservation?.sent || resultModal()) return;
+            localGameId = `local:${crypto.randomUUID()}`;
+            gameOverObservation = null;
+        } else if (previous.at(-1)?.split(' ').slice(0, 2).join(' ') === `${pieces} ${turn}`) return;
+
+        const history = starting ? [fen] : [...previous, fen];
+        window.chessHelperGameFENs = history;
+        // A practice board without a site ID belongs to this tab only.
+        if (gameId) {
+            try { await chrome.storage.local.set({ gameFens: history, gameId }); } catch (_) {}
+        }
     }
 
     let observerTimeout = null;
@@ -1075,11 +1129,11 @@ window.chessHelperIntervals = {
             
             const currentGameId = getGameId();
             const res = await chrome.storage.local.get(['gameFens', 'gameId']);
-            if (res.gameId === currentGameId && Array.isArray(res.gameFens)) {
+            if (currentGameId && res.gameId === currentGameId && Array.isArray(res.gameFens)) {
                 window.chessHelperGameFENs = res.gameFens;
             } else {
                 window.chessHelperGameFENs = [];
-                await chrome.storage.local.set({ gameFens: [], gameId: currentGameId });
+                if (currentGameId) await chrome.storage.local.set({ gameFens: [], gameId: currentGameId });
             }
             console.log('[ch:engine] Loaded FEN history:', window.chessHelperGameFENs.length);
  
@@ -1126,16 +1180,17 @@ window.chessHelperIntervals = {
         async hint(fen) {
             let currentDepth = cfg.depth;
             if (cfg.bulletMode) {
-                currentDepth = 5; 
+                currentDepth = clamp(cfg.depth - 1, 3, 10);
             } else if (cfg.randDepthEnabled) {
-                currentDepth = clamp(cfg.depth + rndInt(-2, 2), 3, 10);
+                currentDepth = clamp(cfg.depth + rndInt(-2, 2), 3, 12);
             }
             const a = await analyze(fen, currentDepth);
+            const selected = cfg.bulletMode ? await pickMove(fen, a) : a?.best;
             // Return a structured result so the UI can distinguish an engine
             // failure/timeout from a genuine "no game". Callers reading `.best`
             // still work.
-            if (a && a.best && !a.error) {
-                return { ...a, fen, error: false };
+            if (a && selected && !a.error) {
+                return { ...a, best: selected, fen, error: false };
             }
             return { ...a, best: null, error: true };
         },
@@ -1147,7 +1202,7 @@ window.chessHelperIntervals = {
             cfg.elo       = targetElo;
             
             
-            cfg.depth     = Math.round(3 + t * 13);
+            cfg.depth     = Math.round(3 + t * 8);
             
             
             cfg.thinkMin  = Math.round(Math.max(80, 320 - t * 240));
@@ -1185,7 +1240,7 @@ window.chessHelperIntervals = {
 
         reset() {
             runGeneration++;
-            state = { moves: 0, halfMoves: 0, eval: 0, justBlundered: false, lastWasCapture: false, quickMoveStreak: 0, thinking: false, lastMove: null, gameEnded: false, distractionTriggeredThisGame: false, depth: 0, bestMove: null };
+            state = { moves: 0, halfMoves: 0, eval: 0, justBlundered: false, lastWasCapture: false, quickMoveStreak: 0, thinking: false, lastMove: null, distractionTriggeredThisGame: false, depth: 0, bestMove: null };
             running = false; lastFen = ''; prefetch = null;
             clearCache();
             for (const pending of pendingAnalyses.values()) pending.resolve({ error: true, best: null, moves: [] });

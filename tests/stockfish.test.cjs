@@ -23,5 +23,13 @@ test('bundled Stockfish WASM returns ten real candidates', { timeout: 20000 }, a
         assert.match(result.best, KnightAnalysis.MOVE);
         assert.equal(result.moves.length, 10);
         assert.equal(new Set(result.moves.map(m => m.move)).size, 10);
+
+        const mate = await engine.analyze('7k/6Q1/6K1/8/8/8/8/8 b - - 0 1', 4);
+        assert.equal(mate.terminal, true);
+        assert.ok(mate.mate > 0, 'white gave checkmate');
+
+        const stalemate = await engine.analyze('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1', 4);
+        assert.equal(stalemate.terminal, true);
+        assert.equal(stalemate.mate, null);
     } finally { await thread?.terminate(); }
 });

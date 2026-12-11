@@ -5,9 +5,9 @@ An open-source Chromium extension for chess study and practice against computer 
 
 <img width="1200" height="642" alt="image" src="https://github.com/user-attachments/assets/a3f6d875-3eef-4a68-9911-00b31c2fc135" />
 
-[Download v1.2.0](https://github.com/physicalaff/Knight-Chess-Helper/releases/latest) · [Installation](#installation) · [Project website](https://physicalaff.github.io/) · [Share feedback](https://github.com/physicalaff/Knight-Chess-Helper/discussions)
+[Download](https://github.com/physicalaff/Knight-Chess-Helper/releases/latest) · [Installation](#installation) · [Project website](https://physicalaff.github.io/) · [Share feedback](https://github.com/physicalaff/Knight-Chess-Helper/discussions)
 
-**New in 1.2.0:** ranked hint arrows, a wider evaluation bar, and a panel that fits smaller windows. See the [release notes](https://github.com/physicalaff/Knight-Chess-Helper/releases/tag/v1.2.0) for the full list of changes since 1.1.0.
+**New in 1.2.5:** a customizable hint hotkey, more reliable match history, and improved game review with accuracy and estimated game Elo for both sides.
 
 <div align="center">
 
