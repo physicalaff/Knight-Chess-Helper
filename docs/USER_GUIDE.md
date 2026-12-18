@@ -28,7 +28,7 @@
 
 ## 🚀 Overview
 
-Knight is a local-first analysis assistant that injects a clean, draggable dashboard into Chess.com. It uses a **local Stockfish WebAssembly engine**, so every evaluation happens on your own machine — fast, private and offline-capable.
+Knight is a local-first analysis assistant that injects a clean, draggable dashboard into Chess.com. It uses a **local Stockfish WebAssembly engine**, so every evaluation happens on your own machine and keeps working offline on an already loaded board. Two optional features make network requests: the online opening-name lookup and anonymous telemetry. See [Is my data sent anywhere?](#-faq) in the FAQ.
 
 Use it to **study positions, review your games, prepare openings and train** against adjustable engine strength.
 
@@ -192,7 +192,10 @@ The **Knight Chess Helper** card should appear — make sure its toggle is **ON*
 ## 💬 FAQ
 
 **Is my data sent anywhere?**
-PGN review and evaluation run locally. Online opening lookups can send the position to Lichess. Optional telemetry sends a random client ID to a Google Apps Script endpoint.
+Stockfish evaluation and PGN review run locally, and preferences, counters and recent history stay in your browser's storage. Two optional features make network requests:
+
+- **Online opening lookup.** When the **Opening name via Lichess (sends FEN)** option is on, Knight sends the current board position as a FEN string to the Lichess Opening Explorer to get the opening name. It only does this in the opening phase. The option is off by default.
+- **Anonymous telemetry.** When you opt in (on first run or with the **Anonymous Telemetry** switch in Settings), Knight sends a randomly generated client ID to a Google Apps Script endpoint, at most once per day. The request contains only that ID, not your moves, positions or games.
 
 **Does it work offline?**
 The engine works without a network connection on an already loaded board. Loading Chess.com and looking up openings online require a connection.
