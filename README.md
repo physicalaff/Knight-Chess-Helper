@@ -2,6 +2,8 @@
 
 An open-source Chromium extension for chess study and practice against computer opponents on Chess.com. Stockfish runs in your browser and shows a position evaluation and up to three ranked, color-coded move arrows on the board.
 
+**[Try the interactive demo](https://knight-chess-study.nativeconch64.chatgpt.site)**: choose one move in a fixed position and compare it with a recorded Stockfish evaluation. No installation or sign-in required.
+
 **Try one finished game.** [Install Knight](#installation), open a completed Chess.com game, and pick a move you were unsure about. Compare your move with Stockfish’s top line. [See a worked example and share feedback](https://github.com/physicalaff/Knight-Chess-Helper/discussions/11).
 
 Use Knight for post-game study or practice against bots only, not for assistance against other players.
