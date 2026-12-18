@@ -17,6 +17,18 @@
             && /^\d{1,9}$/.test(halfmove) && /^[1-9]\d{0,8}$/.test(fullmove);
     }
 
+    // Native UCI bounds advertised by the bundled Stockfish 19 Lite.
+    function elo(value, fallback = 1500) {
+        const n = Number.isFinite(value) ? value : fallback;
+        return Math.min(3190, Math.max(1320, Math.round(n / 10) * 10));
+    }
+
+    function levels(input = {}) {
+        const regularElo = elo(input.regularElo ?? (input.rageMode ? undefined : input.elo));
+        const rageElo = elo(input.rageElo ?? (input.rageMode ? input.elo : undefined), 2300);
+        return { regularElo, rageElo, elo: input.rageMode ? rageElo : regularElo };
+    }
+
     function settings(input = {}) {
         const number = (value, fallback) => typeof value === 'number' && Number.isFinite(value) ? value : fallback;
         const min = Math.max(0, Math.min(60, number(input.autoplayMinSeconds, 0.5)));
@@ -59,7 +71,7 @@
     }
 
     class Variations {
-        constructor(color) { this.color = color; this.depths = new Map(); }
+        constructor(color, lines = 10) { this.lines = lines; this.color = color; this.depths = new Map(); }
         add(line) {
             const info = parseInfo(line, this.color);
             if (!info) return;
@@ -72,7 +84,7 @@
             if (!MOVE.test(best || '')) return { error: true, best: null, moves: [], reason: 'Invalid bestmove from engine' };
             // Prefer a complete iteration; never mix ranks from different depths.
             const depths = [...this.depths.keys()].sort((a, b) => b - a);
-            const depth = depths.find(d => this.depths.get(d).size >= 10) ?? depths.find(d => this.depths.get(d).has(1));
+            const depth = depths.find(d => this.depths.get(d).size >= this.lines) ?? depths.find(d => this.depths.get(d).has(1));
             const seen = new Set();
             const moves = depth === undefined ? [] : [...this.depths.get(depth).values()].sort((a, b) => a.rank - b.rank)
                 .filter(m => !seen.has(m.move) && seen.add(m.move));
@@ -143,7 +155,7 @@
         if (!move || !MOVE.test(previous?.best || '')) return null;
         const color = before.split(' ')[1];
         const best = expectedPoints(previous, color);
-        const playedScore = previous.moves?.find(line => line.move === move) || current;
+        const playedScore = current?.terminal ? current : previous.moves?.find(line => line.move === move) || current;
         const played = expectedPoints(playedScore, color);
         if (best === null || played === null) return null;
         const loss = move === previous.best ? 0 : Math.max(0, best - played);
@@ -151,7 +163,7 @@
             : loss <= 0.075 ? 'good' : loss <= 0.14 ? 'inaccuracy' : loss <= 0.24 ? 'mistake' : 'blunder';
         const accuracy = 100 * Math.exp(-4 * loss);
         const informative = best > 0.05 && best < 0.95 && (previous.moves?.length ?? 0) > 1;
-        return { move, color, grade, accuracy, informative, score: playedScore, bestMove: previous.best, before };
+        return { move, color, grade, loss, accuracy, informative, score: playedScore, bestMove: previous.best, before };
     }
 
     function reviewSummary(moves, color) {
@@ -167,6 +179,6 @@
         return { accuracy, elo: elo === null ? null : Math.max(400, Math.min(2800, elo)) };
     }
 
-    scope.KnightAnalysis = { MOVE, validFen, settings, sampleDelay, chooseMove, parseInfo, Variations,
+    scope.KnightAnalysis = { MOVE, elo, levels, validFen, settings, sampleDelay, chooseMove, parseInfo, Variations,
         grades, positionKey, reviewPositions, playedMove, reviewMove, reviewSummary };
 })(globalThis);

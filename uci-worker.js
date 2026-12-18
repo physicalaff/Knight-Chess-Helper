@@ -9,13 +9,14 @@
             this.active = null;
             this.queued = null;
         }
-        analyze(fen, depth) {
+        analyze(fen, depth, lines = 10, target = null) {
             return new Promise(resolve => {
                 if (!scope.KnightAnalysis.validFen(fen)) {
                     resolve({ error: true, best: null, moves: [] });
                     return;
                 }
-                const request = { fen, depth: Math.max(1, Math.min(30, Math.trunc(Number(depth) || 6))), resolve };
+                const elo = Number.isFinite(target) ? scope.KnightAnalysis.elo(target) : null;
+                const request = { fen, elo, lines: lines === 3 ? 3 : 10, depth: Math.max(1, Math.min(30, Math.trunc(Number(depth) || 6))), resolve };
                 if (this.active) {
                     this.active.resolve({ error: true, cancelled: true, best: null, moves: [] });
                     this.active.resolve = () => {};
@@ -30,7 +31,7 @@
         }
         start(request) {
             this.active = request;
-            this.variations = new scope.KnightAnalysis.Variations(request.fen.split(' ')[1]);
+            this.variations = new scope.KnightAnalysis.Variations(request.fen.split(' ')[1], request.lines);
             this.timer = setTimeout(() => this.fail('Engine timed out'), this.timeout);
             try {
                 if (!this.worker) {
@@ -52,7 +53,11 @@
         }
         ready() {
             this.phase = 'ready';
-            if (this.send('setoption name MultiPV value 10')) this.send('isready');
+            // UCI options persist across searches. Review must explicitly release the cap.
+            const { elo } = this.active;
+            if (!this.send(`setoption name UCI_LimitStrength value ${elo !== null}`)) return;
+            if (elo !== null && !this.send(`setoption name UCI_Elo value ${elo}`)) return;
+            if (this.send(`setoption name MultiPV value ${this.active.lines}`)) this.send('isready');
         }
         send(command) {
             try { this.worker.postMessage(command); return true; }
@@ -64,12 +69,14 @@
             if (line === 'readyok' && this.phase === 'ready') {
                 if (this.queued) { this.finish({ error: true, best: null, moves: [] }); return; }
                 this.phase = 'search';
-                if (this.send(`position fen ${this.active.fen}`)) this.send(`go depth ${this.active.depth}`);
+                const { fen, depth, elo } = this.active;
+                // Give the native skill routine a time budget instead of forcing a shallow depth.
+                if (this.send(`position fen ${fen}`)) this.send(elo === null ? `go depth ${depth}` : 'go movetime 900');
                 return;
             }
             const terminalScore = /^(?:info depth 0 score )(mate|cp) 0$/.exec(line);
             if (terminalScore && (this.phase === 'search' || this.phase === 'stopping')) {
-                // The bundled build emits only a score when a position has no legal moves.
+                // The depth-zero score distinguishes mate from stalemate before bestmove (none).
                 // Dispose of the session so a possible late bestmove cannot reach a new search.
                 const worker = this.worker;
                 this.worker = null;
@@ -92,6 +99,13 @@
             const request = this.active;
             this.active = null;
             this.phase = 'idle';
+            if (request?.elo != null && !result.error) {
+                result.targetElo = request.elo;
+                // Limited Stockfish can choose a lower-ranked move, even outside MultiPV.
+                // Keep the emitted bestmove first without labelling another line as its score.
+                const chosen = result.moves?.find(m => m.move === result.best);
+                if (result.best && !chosen) result.scored = false;
+            }
             request?.resolve(result);
             const next = this.queued;
             this.queued = null;

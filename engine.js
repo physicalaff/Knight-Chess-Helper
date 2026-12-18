@@ -29,7 +29,6 @@ window.chessHelperIntervals = {
         'bp':'p','bn':'n','bb':'b','br':'r','bq':'q','bk':'k'
     };
     const FILE_NUM = {'a':1,'b':2,'c':3,'d':4,'e':5,'f':6,'g':7,'h':8};
-    const NUM_FILE = {1:'a',2:'b',3:'c',4:'d',5:'e',6:'f',7:'g',8:'h'};
 
     let lastGameId = '';
     let lastPlayersKey = '';
@@ -85,7 +84,7 @@ window.chessHelperIntervals = {
     function getFensFromController() {
         const b = board();
         if (!b) return null;
-        
+
         const paths = [
             () => b.game?.getFens?.(),
             () => b.game?.getFensHistory?.(),
@@ -112,7 +111,7 @@ window.chessHelperIntervals = {
             () => b.controller?.game?.moveHistory?.map(m => m.fen),
             () => b.controller?.moveHistory?.map(m => m.fen)
         ];
-        
+
         for (const getFens of paths) {
             try {
                 const res = getFens();
@@ -132,7 +131,7 @@ window.chessHelperIntervals = {
         try {
             const match = window.location.pathname.match(/^\/game\/(live|daily|computer)\/(\d+)(?:\/|$)/);
             if (match) return `${match[1]}:${match[2]}`;
-            
+
             const boardEl = board();
             if (boardEl) {
                 const id = boardEl.getAttribute('data-game-id') || boardEl.getAttribute('data-gameid');
@@ -157,7 +156,7 @@ window.chessHelperIntervals = {
     async function checkNewGame() {
         const currentGameId = getGameId();
         const currentPlayersKey = getPlayersKey();
-        
+
         let changed = false;
         if (lastGameId && currentGameId !== lastGameId) {
             console.log(`[ch:engine] New game detected by ID change: ${lastGameId} -> ${currentGameId}`);
@@ -177,7 +176,7 @@ window.chessHelperIntervals = {
                 lastPlayersKey = currentPlayersKey;
             }
         }
-        
+
         if (changed) {
             localGameId = `local:${crypto.randomUUID()}`;
             gameOverObservation = null;
@@ -190,22 +189,8 @@ window.chessHelperIntervals = {
     }
 
     const cfg = {
-        elo: 1300,
-        preset: 'positional',
-        mistakes: 0.15,
-        blunders: 0.04,
-        depth: 6,
-        thinkMin: 500,
-        thinkMax: 3000,
-        wobble: 3.5,
-        badHoverChance: 0.12,
-        reconsiderChance: 0.07,
-        premoveChance: 0.15,
-        randDepthEnabled: true,
-        fatigueEnabled: true,
-        distractionsEnabled: true,
-        ponderingEnabled: true,
-        misclicksEnabled: true,
+        elo: 1500,
+        lookupOpenings: false,
         bulletMode: false,
         mouseSpeed: 1.0,
         thinkVariance: 1.0,
@@ -225,53 +210,7 @@ window.chessHelperIntervals = {
     };
 
     const sleep  = ms => new Promise(r => setTimeout(r, ms));
-    const clamp  = (v, a, b) => Math.max(a, Math.min(b, v));
     const rnd    = (a, b) => a + Math.random() * (b - a);
-    const rndInt = (a, b) => Math.floor(rnd(a, b));
-
-    // The ELO slider is a gameplay-strength control. Keep the target move
-    // quality tied to it instead of letting fast modes silently select the
-    // engine's best move every time.
-    function skillRatio() {
-        return clamp((Number(cfg.elo) - 1000) / 1500, 0, 1);
-    }
-
-    function skillErrorRates() {
-        const level = skillRatio();
-        // Match the existing 1500-ish defaults, then taper errors as the
-        // slider approaches the strongest Rage value.
-        const blunderBase = level <= 1 / 3
-            ? 0.08 - level * 0.12
-            : 0.04 - (level - 1 / 3) * 0.0525;
-        const mistakeBase = level <= 1 / 3
-            ? 0.30 - level * 0.45
-            : 0.15 - (level - 1 / 3) * 0.1875;
-        const configuredBlunders = Number.isFinite(Number(cfg.blunders)) ? Number(cfg.blunders) : 0.04;
-        const configuredMistakes = Number.isFinite(Number(cfg.mistakes)) ? Number(cfg.mistakes) : 0.15;
-        // Custom humanization settings can tune the result, but cannot turn a
-        // 1500 profile into a perfect engine by setting errors to zero.
-        const blunderScale = clamp(configuredBlunders / 0.04, 0.75, 1.5);
-        const mistakeScale = clamp(configuredMistakes / 0.15, 0.75, 1.5);
-        return {
-            blunder: clamp(blunderBase * blunderScale, 0, 0.25),
-            mistake: clamp(mistakeBase * mistakeScale, 0, 0.65)
-        };
-    }
-
-    function candidateLimit() {
-        const configured = Math.max(1, Math.round(Number(cfg.topMoveCount) || 10));
-        // Lower ratings may choose from more engine candidates; high ratings
-        // converge on the principal variation. This keeps randomTopMoves from
-        // turning a 1500 profile into a near-perfect game.
-        const byElo = Math.round(10 - skillRatio() * 9);
-        return Math.max(1, Math.min(configured, byElo));
-    }
-
-    function gauss(mean, std) {
-        const u = Math.max(1e-10, 1 - Math.random());
-        const z = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random());
-        return mean + z * std;
-    }
 
     function board() {
         return document.querySelector('wc-chess-board')
@@ -287,12 +226,12 @@ window.chessHelperIntervals = {
     function activeColor() {
         const b = board();
         if (!b) return 'w';
-        
+
         const highlights = b.querySelectorAll('.highlight');
         for (const hl of highlights) {
             const cls = Array.from(hl.classList).find(c => c.startsWith('square-'));
             if (!cls) continue;
-            
+
             const parts = cls.split('-');
             let sqSelector = '';
             if (parts.length === 3) {
@@ -300,53 +239,16 @@ window.chessHelperIntervals = {
             } else if (parts.length === 2) {
                 sqSelector = `.piece.square-${parts[1]}`;
             }
-            
+
             if (!sqSelector) continue;
             const piece = b.querySelector(sqSelector);
             if (!piece) continue;
-            
+
             const pc = Array.from(piece.classList);
             if (pc.some(c => c.startsWith('w'))) return 'b';
             if (pc.some(c => c.startsWith('b'))) return 'w';
         }
         return 'w';
-    }
-
-    // Derive the en-passant target square for the fallback FEN builder.
-    // Compares the current board grid with the most-recently-saved FEN to detect
-    // a pawn that just advanced two squares. Returns the ep target ("-" if none).
-    function deriveEnPassant(grid, activeCol) {
-        try {
-            const history = window.chessHelperGameFENs;
-            if (!history || history.length < 2) return '-';
-            // The second-to-last entry is the position BEFORE the opponent moved.
-            const prevFen = history[history.length - 2];
-            const prevRows = prevFen.split(' ')[0].split('/');
-            const prev = Array(8).fill(null).map(() => Array(8).fill(null));
-            for (let r = 0; r < 8; r++) {
-                let c = 0;
-                for (const ch of (prevRows[r] || '')) {
-                    if (/\d/.test(ch)) c += parseInt(ch);
-                    else prev[r][c++] = ch;
-                }
-            }
-            if (activeCol === 'w') {
-                // Black just moved — check for black pawn rank 7→5 (grid rows 1→3).
-                for (let c = 0; c < 8; c++) {
-                    if (prev[1][c] === 'p' && !grid[1][c] && grid[3][c] === 'p') {
-                        return 'abcdefgh'[c] + '6';
-                    }
-                }
-            } else {
-                // White just moved — check for white pawn rank 2→4 (grid rows 6→4).
-                for (let c = 0; c < 8; c++) {
-                    if (prev[6][c] === 'P' && !grid[6][c] && grid[4][c] === 'P') {
-                        return 'abcdefgh'[c] + '3';
-                    }
-                }
-            }
-        } catch (_) {}
-        return '-';
     }
 
     function getFENFromController() {
@@ -363,7 +265,7 @@ window.chessHelperIntervals = {
         for (const p of paths) {
             try {
                 const res = p();
-                if (typeof res === 'string' && res.includes('/')) return res;
+                if (KnightAnalysis.validFen(res)) return res;
             } catch (_) {}
         }
         return null;
@@ -424,9 +326,17 @@ window.chessHelperIntervals = {
         }
         if (!castling) castling = '-';
 
-        const ac = activeColor();
-        const enPassant = deriveEnPassant(grid, ac);
-        return rows.join('/') + ` ${ac} ${castling} ${enPassant} 0 1`;
+        const position = rows.join('/');
+        const last = window.chessHelperGameFENs?.at(-1);
+        if (last?.split(' ')[0] === position) return last;
+        // A selected square can mask the last-move highlights. Prefer a legal
+        // transition from the previous position, including the first double push.
+        if (last) {
+            const turn = last.split(' ')[1] === 'w' ? 'b' : 'w';
+            const move = KnightStudy.advance(last, `${position} ${turn} ${castling} - 0 1`);
+            if (move) return move.after;
+        }
+        return `${position} ${activeColor()} ${castling} - 0 1`;
     }
 
     function squareRect(sq) {
@@ -441,7 +351,7 @@ window.chessHelperIntervals = {
         return { centerX: r.left + x + size / 2, centerY: r.top + y + size / 2, size };
     }
 
-    
+
     function pieceAt(sq) {
         const b = board();
         if (!b) return null;
@@ -475,44 +385,8 @@ window.chessHelperIntervals = {
         return 'endgame';
     }
 
-    function hasTactics(fen) {
-        const mid = fen.split(' ')[0].split('/').slice(2, 6).join('');
-        return /[Qq]/.test(mid) && mid.replace(/\d/g, '').length > 6;
-    }
-
-    function moveContext(from, to) {
-        const p   = pieceAt(from);
-        const pawn = p && (p.classList.contains('wp') || p.classList.contains('bp'));
-        return {
-            capture:   oppPieceAt(to),
-            pawn,
-            promotion: pawn && (to[1] === '8' || to[1] === '1'),
-        };
-    }
-
-    function parseTime(el) {
-        const parts = el.textContent.trim().replace(/\s/g, '').split(':').map(Number);
-        if (parts.length === 3) return parts[0]*3600 + parts[1]*60 + parts[2];
-        if (parts.length === 2) return parts[0]*60 + parts[1];
-        if (parts.length === 1 && !isNaN(parts[0])) return parts[0];
-        return Infinity;
-    }
-
-    function myClock() {
-        try {
-            const el = document.querySelector('.player-bottom .clock-time-monospace, .player-bottom .clock-time, .board-layout-bottom .clock-time-monospace, .board-layout-bottom .clock-time');
-            if (el) return parseTime(el);
-            
-            const els = [...document.querySelectorAll('.clock-time-monospace, .clock-time')];
-            const fallbackEl = els[els.length - 1];
-            if (fallbackEl) return parseTime(fallbackEl);
-        } catch (_) {}
-        return Infinity;
-    }
-
     const engineCache  = new Map();
     let analysisGeneration = 0;
-    let   prefetch     = null;
 
     const pendingAnalyses = new Map();
 
@@ -531,7 +405,7 @@ window.chessHelperIntervals = {
     // Single Stockfish request. Resolves with {result, searchTime}.
     // On timeout returns an explicit error sentinel so the caller can retry
     // instead of silently treating a failed search as an equal (0.0) evaluation.
-    async function analyzeOnce(fen, depth) {
+    async function analyzeOnce(fen, depth, lines, elo) {
         const requestId = `${Date.now()}-${Math.random()}`;
         const promise = new Promise((resolve) => {
             pendingAnalyses.set(requestId, { resolve });
@@ -551,7 +425,7 @@ window.chessHelperIntervals = {
                 target: 'background',
                 type: 'ANALYZE',
                 fen,
-                depth,
+                depth, lines, elo,
                 requestId
             }).catch(() => {
                 const pending = pendingAnalyses.get(requestId);
@@ -576,30 +450,36 @@ window.chessHelperIntervals = {
         return { result, searchTime: Math.round(performance.now() - startTime) };
     }
 
-    async function analyze(fen, depth, tries = 2) {
+    async function analyze(fen, depth, tries = 2, lines = 10, elo = null) {
         const generation = analysisGeneration;
-        const key = `${fen}|${depth}`;
-        if (engineCache.has(key)) return engineCache.get(key);
+        const key = `${fen}|${depth}|${lines}`;
+        if (elo === null && engineCache.has(key)) return engineCache.get(key);
         let lastError = null;
 
         // Real retry loop: a timed-out or superseded search no longer poisons
         // the result. `tries` is now actually honoured.
         for (let attempt = 0; attempt < Math.max(1, tries); attempt++) {
-            const { result, searchTime } = await analyzeOnce(fen, depth);
+            const { result, searchTime } = await analyzeOnce(fen, depth, lines, elo);
             if (generation !== analysisGeneration) return { error: true, cancelled: true, best: null, moves: [], reason: 'Analysis invalidated' };
             if (result?.cancelled) return result;
             lastError = result;
 
             if (result && (result.best || result.terminal) && !result.error) {
-                if (engineCache.size > 120) engineCache.delete(engineCache.keys().next().value);
-                engineCache.set(key, result);
+                if (elo === null) {
+                    if (engineCache.size >= 256) engineCache.delete(engineCache.keys().next().value);
+                    engineCache.set(key, result);
+                }
                 try {
-                    const stored = await chrome.storage.local.get(['appConfig']);
-                    const cfg = stored.appConfig || {};
+                    const stored = await chrome.storage.local.get(['knightEngineStats','appConfig']);
+                    const cfg = stored.knightEngineStats || {
+                        statAnalyses: stored.appConfig?.statAnalyses || 0,
+                        statTotalDepth: stored.appConfig?.statTotalDepth || 0,
+                        statTotalSearchTime: stored.appConfig?.statTotalSearchTime || 0
+                    };
                     cfg.statAnalyses = (cfg.statAnalyses || 0) + 1;
                     cfg.statTotalSearchTime = (cfg.statTotalSearchTime || 0) + searchTime;
-                    cfg.statTotalDepth = (cfg.statTotalDepth || 0) + depth;
-                    await chrome.storage.local.set({ appConfig: cfg });
+                    cfg.statTotalDepth = (cfg.statTotalDepth || 0) + (result.moves?.[0]?.depth ?? depth);
+                    await chrome.storage.local.set({ knightEngineStats: cfg });
                 } catch (_) {}
                 return result;
             }
@@ -610,168 +490,16 @@ window.chessHelperIntervals = {
         return lastError?.error ? lastError : { error: true, eval: 0, mate: null, best: null };
     }
 
-    
+
     function clearCache() {
         analysisGeneration++;
         engineCache.clear();
-        prefetch = null;
+
         window.chessHelperBook?.clearCache();
     }
 
-    function thinkTime(analysis, fen, from, to, isBook) {
-        if (isBook) return rndInt(180, 500 + clamp(gauss(0.4, 0.2), 0, 1) * 350);
-
-        const phase    = gamePhase(fen);
-        const absEval  = Math.abs(analysis.eval || 0);
-        const mateIn   = analysis.mate ? Math.abs(analysis.mate) : Infinity;
-        const ctx      = moveContext(from, to);
-        const clock    = myClock();
-        const tactics  = hasTactics(fen);
-
-        const isRecapture = ctx.capture && state.lastMove && to === state.lastMove.slice(2, 4);
-        if (isRecapture) {
-            return rndInt(110, 275);
-        }
-
-        if (mateIn === 1) {
-            return rndInt(140, 310);
-        }
-
-        let base, spread;
-        if (phase === 'opening')    { base = 300;          spread = 500; }
-        else if (phase === 'endgame') { base = 500;         spread = 1400; }
-        else                        { base = cfg.thinkMin; spread = cfg.thinkMax - cfg.thinkMin; }
-
-        if (analysis.mate !== null) {
-            if (mateIn <= 3)  { base *= 0.65; spread *= 0.55; }
-            else              { base *= 1.15; spread *= 1.25; }
-        } 
-        else if (absEval > 6) {
-            base *= 0.40; 
-            spread *= 0.30; 
-        }
-        else if (absEval < 1.2 && tactics) {
-            if (cfg.preset === 'positional') {
-                base *= 2.15;
-                spread *= 2.40;
-            } else {
-                base *= 1.85;   
-                spread *= 2.10; 
-            }
-        } 
-        else if (absEval < 1.5) {
-            base *= 1.30; 
-            spread *= 1.40; 
-        }
-
-        if (ctx.capture && state.lastWasCapture) { base *= 0.45; spread *= 0.40; }
-        else if (ctx.capture)                    { base *= 0.75; spread *= 0.70; }
-        if (ctx.promotion)  { base = Math.max(base, 650); spread = Math.max(spread, 550); }
-        if (state.justBlundered) { base = Math.max(base, 1000); spread = Math.max(spread, 1100); }
-
-        if (state.quickMoveStreak >= 3) {
-            base = Math.max(base, 700); spread = Math.max(spread, 800);
-            state.quickMoveStreak = 0;
-        }
-
-        base *= cfg.thinkVariance;
-        spread *= cfg.thinkVariance;
-
-        if (cfg.fatigueEnabled && state.moves >= 15) {
-            const factor = 1 + (state.moves - 15) * 0.025;
-            base *= factor;
-            spread *= factor;
-        }
-
-        if (cfg.distractionsEnabled && !state.distractionTriggeredThisGame && state.moves > 6 && Math.random() < 0.03) {
-            state.distractionTriggeredThisGame = true;
-            const distractionDelay = rndInt(8000, 15000);
-            notify(`Distracted for ${(distractionDelay / 1000).toFixed(1)}s`);
-            return distractionDelay;
-        }
-
-        if (clock < 20)       { base = Math.min(base, 280); spread = Math.min(spread, 400); }
-        else if (clock < 45)  { base *= 0.40; spread *= 0.35; }
-        else if (clock < 90)  { base *= 0.60; spread *= 0.50; }
-        else if (clock < 150) { base *= 0.78; spread *= 0.65; }
-
-        base   = clamp(base,   110, cfg.thinkMax * 1.5);
-        spread = clamp(spread,  50, cfg.thinkMax * 2.0);
-
-        return clamp(Math.floor(base + clamp(gauss(0.40, 0.2), 0, 1) * spread), 110, 10000);
-    }
-
-    async function pickMove(fen, main) {
-        if (!main?.best) return null;
-        const { blunder, mistake } = skillErrorRates();
-        const r = Math.random();
-
-        if (r < blunder) {
-            // Blunder path: use a very shallow search. Do NOT fall through to
-            // the mistake branch on analysis failure — return main.best instead
-            // so a failed analysis doesn't silently produce a "mistake" move.
-            state.justBlundered = true;
-            const w = await analyze(fen, 2);
-            return (w && w.best) ? w.best : main.best;
-        }
-
-        // Always reset justBlundered when we're outside the blunder range.
-        state.justBlundered = false;
-
-        if (r < blunder + mistake) {
-            const w = await analyze(fen, 3);
-            if (w && w.best) return w.best;
-        }
-
-        if (cfg.randomTopMoves) {
-            return KnightAnalysis.chooseMove(main, {
-                ...cfg,
-                topMoveCount: candidateLimit()
-            });
-        }
-        return main.best;
-    }
-
-    async function fakeHoverWrong(target, skip) {
-        const col = myColor();
-        const pool = [...document.querySelectorAll('.piece')]
-            .filter(p => ['p','n','b','r','q','k'].some(t => p.classList.contains(`${col}${t}`)))
-            .filter(p => {
-                const s = Array.from(p.classList).find(c => c.startsWith('square-'));
-                if (!s) return false;
-                // chess.com uses both "square-XY" and "square-X-Y" notation.
-                const parts = s.split('-');
-                let sq;
-                if (parts.length === 3) {
-                    // "square-X-Y" → file = parts[1], rank = parts[2]
-                    sq = `${NUM_FILE[parseInt(parts[1])]}${parts[2]}`;
-                } else {
-                    // "square-XY" → packed two-digit string
-                    sq = `${NUM_FILE[parseInt(parts[1][0])]}${parts[1][1]}`;
-                }
-                return sq !== skip;
-            });
-        if (!pool.length) return;
-        const r  = pool[Math.floor(Math.random() * pool.length)].getBoundingClientRect();
-        if (!r.width) return;
-        const wx = r.left + r.width/2, wy = r.top + r.height/2;
-        await moveTo(target.centerX, target.centerY, wx, wy, 0);
-        await sleep(rnd(100, 380));
-        await moveTo(wx, wy, target.centerX, target.centerY, 0);
-        await sleep(rnd(30, 90));
-    }
-
-    async function fakeReconsider(fx, fy, tx, ty) {
-        const mx = fx + (tx-fx)*rnd(0.1, 0.35);
-        const my = fy + (ty-fy)*rnd(0.1, 0.35);
-        await moveTo(fx, fy, mx, my, 1);
-        await sleep(rnd(90, 280));
-        await moveTo(mx, my, fx, fy, 1);
-        await sleep(rnd(50, 130));
-    }
-
     async function playMove(move, instant = false) {
-        if (!move) return false;
+        if (!move || !botBoard()) return false;
         const b = board();
         if (!b) return false;
 
@@ -788,7 +516,7 @@ window.chessHelperIntervals = {
         if (instant || cfg.bulletMode) {
             const elFrom = document.elementFromPoint(fr.centerX, fr.centerY) || b;
             const elTo = document.elementFromPoint(tr.centerX, tr.centerY) || b;
-            
+
             tap('pointerdown', elFrom, fr.centerX, fr.centerY);
             tap('pointerup', elFrom, fr.centerX, fr.centerY);
             tap('pointerdown', elTo, tr.centerX, tr.centerY);
@@ -798,35 +526,11 @@ window.chessHelperIntervals = {
             const sx = br.left + rnd(30, br.width  - 30);
             const sy = br.top  + rnd(30, br.height - 30);
 
-            if (cfg.misclicksEnabled && Math.random() < 0.04) {
-                const files = ['a','b','c','d','e','f','g','h'];
-                const currentFileIdx = files.indexOf(from[0]);
-                const currentRank = parseInt(from[1]);
-                const targetFile = files[clamp(currentFileIdx + rndInt(-1, 2), 0, 7)];
-                const targetRank = clamp(currentRank + rndInt(-1, 2), 1, 8);
-                const wrongSq = `${targetFile}${targetRank}`;
-                
-                if (wrongSq !== from) {
-                    const wrongRect = squareRect(wrongSq);
-                    if (wrongRect) {
-                        await moveTo(sx, sy, wrongRect.centerX, wrongRect.centerY, 0);
-                        tap('pointerdown', document.elementFromPoint(wrongRect.centerX, wrongRect.centerY) || b, wrongRect.centerX, wrongRect.centerY);
-                        await sleep(rnd(150, 300));
-                        tap('pointerup', document.elementFromPoint(wrongRect.centerX, wrongRect.centerY) || document.body, wrongRect.centerX, wrongRect.centerY);
-                        await sleep(rnd(200, 450));
-                    }
-                }
-            }
-
-            if (Math.random() < cfg.badHoverChance) await fakeHoverWrong(fr, from);
-
             await moveTo(sx, sy, fr.centerX, fr.centerY, 0);
             await sleep(rnd(18, 50));
 
             tap('pointerdown', document.elementFromPoint(fr.centerX, fr.centerY) || b, fr.centerX, fr.centerY);
             await sleep(rnd(40, 110));
-
-            if (Math.random() < cfg.reconsiderChance) await fakeReconsider(fr.centerX, fr.centerY, tr.centerX, tr.centerY);
 
             await moveTo(fr.centerX, fr.centerY, tr.centerX, tr.centerY, 1);
             await sleep(rnd(12, 40));
@@ -842,13 +546,10 @@ window.chessHelperIntervals = {
         state.lastMove = move;
 
         try {
-            const stored = await chrome.storage.local.get(['appConfig']);
-            const cfg = stored.appConfig || {};
+            const stored = await chrome.storage.local.get(['knightMoveStats','appConfig']);
+            const cfg = stored.knightMoveStats || { statMovesPlayed: stored.appConfig?.statMovesPlayed || 0 };
             cfg.statMovesPlayed = (cfg.statMovesPlayed || 0) + 1;
-            const accuracyVal = state.justBlundered ? 35 : 100;
-            cfg.statTotalAccuracy = (cfg.statTotalAccuracy || 0) + accuracyVal;
-            cfg.statAccuracyCount = (cfg.statAccuracyCount || 0) + 1;
-            await chrome.storage.local.set({ appConfig: cfg });
+            await chrome.storage.local.set({ knightMoveStats: cfg });
         } catch (_) {}
 
         window.dispatchEvent(new CustomEvent('ch:move', { detail: { move, book: false } }));
@@ -905,13 +606,17 @@ window.chessHelperIntervals = {
         if (window.chessHelper?.debug) console.log(`[ch:engine] ${msg}`);
     }
 
+    function botBoard() {
+        return KnightStudy.studyMode(window.location.pathname, false) === 'bot';
+    }
+
     async function tick() {
-        if (!window.chessHelper?.autoPlay || running) return;
+        if (!window.chessHelper?.autoPlay || running || !botBoard()) return;
         running = true;
         const generation = runGeneration;
 
         const fen = getFEN();
-        if (!fen) {
+        if (!KnightAnalysis.validFen(fen)) {
             running = false;
             return;
         }
@@ -921,16 +626,6 @@ window.chessHelperIntervals = {
 
         if (turn !== me) {
             lastFen = '';
-            if (cfg.ponderingEnabled && !cfg.bulletMode && (!prefetch || prefetch.fen !== fen)) {
-                const snap = fen;
-                let currentDepth = cfg.depth;
-                if (cfg.randDepthEnabled) {
-                    currentDepth = clamp(cfg.depth + rndInt(-2, 2), 3, 12);
-                }
-                analyze(snap, currentDepth).then(a => {
-                    if (generation === runGeneration && a.best && getFEN() === snap) prefetch = { fen: snap, data: a };
-                });
-            }
             running = false;
             return;
         }
@@ -955,61 +650,31 @@ window.chessHelperIntervals = {
             state.thinking = true;
             window.dispatchEvent(new CustomEvent('ch:thinking', { detail: true }));
 
-            const bk = !cfg.randomTopMoves && gamePhase(stableFen) === 'opening' ? await window.chessHelperBook.getMove(stableFen) : null;
-
-            let engine = null;
-            if (!bk) {
-                let currentDepth = cfg.depth;
-                if (cfg.bulletMode) {
-                    // Bullet trades some search time for speed, but keeps the
-                    // selected ELO meaningful instead of always searching at
-                    // the same fixed strength.
-                    currentDepth = clamp(cfg.depth - 1, 3, 10);
-                } else if (cfg.randDepthEnabled) {
-                    currentDepth = clamp(cfg.depth + rndInt(-2, 2), 3, 12);
-                }
-                state.depth = currentDepth;
-                engine = (prefetch?.fen === stableFen) ? prefetch.data : await analyze(stableFen, currentDepth);
-            } else {
-                state.depth = 0;
+            // Opening names are informational only. The native Elo selection always wins.
+            if (cfg.lookupOpenings && gamePhase(stableFen) === 'opening') {
+                window.chessHelperBook?.getMove(stableFen);
             }
-            prefetch = null;
+            const engine = await analyze(stableFen, 10, 2, 3, cfg.elo);
             if (generation !== runGeneration) return;
+            state.depth = engine.moves?.[0]?.depth || 0;
 
-            if (!bk && !engine?.best) {
+            if (!engine?.best) {
                 if (engine?.terminal) return;
                 lastFen = '';
                 setTimeout(tick, 1000);
                 return;
             }
 
-            const chosen  = bk || engine.best;
-            state.bestMove = chosen;
-            const fromSq  = chosen.slice(0, 2);
-            const toSq    = chosen.slice(2, 4);
-            const recap   = state.lastWasCapture && oppPieceAt(toSq);
-            const fast    = recap && Math.random() < cfg.premoveChance;
-
-            // Explicit limits take precedence over bullet/premove/profile shortcuts.
+            const move = engine.best;
+            state.bestMove = move;
+            state.eval = engine.scored === false ? null : engine.eval;
             const wait = KnightAnalysis.sampleDelay(cfg);
-
-            state.eval = engine?.eval || 0;
-            notify(`${gamePhase(fen)} hm=${state.halfMoves} wait=${wait}ms ${chosen}${bk ? ' [book]' : ''}`);
-
             if (wait > 0) {
                 await sleep(wait);
             }
 
-            if (generation !== runGeneration || getFEN() !== fen || !window.chessHelper.autoPlay) { lastFen = ''; return; }
-
-            const move = bk ? bk : await pickMove(fen, engine);
-            if (!move) { 
-                lastFen = ''; 
-                setTimeout(tick, 1000);
-                return; 
-            }
-            if (generation !== runGeneration || getFEN() !== fen || !window.chessHelper.autoPlay) return;
-
+            if (generation !== runGeneration) return;
+            if (getFEN() !== fen || !window.chessHelper.autoPlay || !botBoard()) { lastFen = ''; return; }
             await playMove(move, cfg.bulletMode);
 
         } catch (err) {
@@ -1060,9 +725,10 @@ window.chessHelperIntervals = {
             if (gameId || !gameOverObservation?.sent || resultModal()) return;
             localGameId = `local:${crypto.randomUUID()}`;
             gameOverObservation = null;
+            window.chessHelperEngine?.reset();
         } else if (previous.at(-1)?.split(' ').slice(0, 2).join(' ') === `${pieces} ${turn}`) return;
 
-        const history = starting ? [fen] : [...previous, fen];
+        const history = starting ? [fen] : [...previous.slice(-1000), fen];
         window.chessHelperGameFENs = history;
         // A practice board without a site ID belongs to this tab only.
         if (gameId) {
@@ -1105,20 +771,14 @@ window.chessHelperIntervals = {
             const stored = await chrome.storage.local.get(['appConfig']);
             if (stored && stored.appConfig) {
                 window.chessHelperEngine?.updateConfig({
-                    preset: stored.appConfig.preset,
-                    blunders: stored.appConfig.blunders,
+                    lookupOpenings: stored.appConfig.lookupOpenings === true,
                     mouseSpeed: stored.appConfig.mouseSpeed,
                     thinkVariance: stored.appConfig.thinkVariance,
-                    randDepthEnabled: stored.appConfig.randDepthEnabled,
-                    fatigueEnabled: stored.appConfig.fatigueEnabled,
-                    distractionsEnabled: stored.appConfig.distractionsEnabled,
-                    ponderingEnabled: stored.appConfig.ponderingEnabled,
-                    misclicksEnabled: stored.appConfig.misclicksEnabled,
                     bulletMode: stored.appConfig.bulletMode,
                     ...KnightAnalysis.settings(stored.appConfig)
                 });
                 if (stored.appConfig.elo) {
-                    window.chessHelperEngine?.setElo(stored.appConfig.elo);
+                    window.chessHelperEngine?.setElo(KnightAnalysis.levels(stored.appConfig).elo);
                 }
             }
         } catch (_) {}
@@ -1126,7 +786,7 @@ window.chessHelperIntervals = {
 
     async function init() {
         try {
-            
+
             const currentGameId = getGameId();
             const res = await chrome.storage.local.get(['gameFens', 'gameId']);
             if (currentGameId && res.gameId === currentGameId && Array.isArray(res.gameFens)) {
@@ -1136,25 +796,25 @@ window.chessHelperIntervals = {
                 if (currentGameId) await chrome.storage.local.set({ gameFens: [], gameId: currentGameId });
             }
             console.log('[ch:engine] Loaded FEN history:', window.chessHelperGameFENs.length);
- 
-            
+
+
             lastGameId = currentGameId;
             lastPlayersKey = getPlayersKey();
- 
-            
+
+
             await loadConfigOnStartup();
- 
-            
+
+
             attachObserver();
- 
-            
+
+
             window.chessHelperIntervals.register('game_tick', () => { 
                 checkNewGame();
                 checkGameOver();
                 recordFEN(getFEN());
                 if (window.chessHelper?.autoPlay) tick(); 
             }, 200);
- 
+
         } catch (e) {
             console.error('[ch:engine] Initialization exception:', e);
         }
@@ -1163,12 +823,12 @@ window.chessHelperIntervals = {
     init();
 
     window.chessHelperEngine = {
-        trigger() { if (running) return; lastFen = ''; prefetch = null; tick(); },
+        trigger() { if (running) return; lastFen = ''; tick(); },
         cancelPendingMove() {
             runGeneration++;
             running = false;
             lastFen = '';
-            prefetch = null;
+
             state.thinking = false;
             window.dispatchEvent(new CustomEvent('ch:thinking', { detail: false }));
         },
@@ -1177,52 +837,26 @@ window.chessHelperIntervals = {
         myColor,
         getFensFromController,
 
-        async hint(fen) {
-            let currentDepth = cfg.depth;
-            if (cfg.bulletMode) {
-                currentDepth = clamp(cfg.depth - 1, 3, 10);
-            } else if (cfg.randDepthEnabled) {
-                currentDepth = clamp(cfg.depth + rndInt(-2, 2), 3, 12);
-            }
-            const a = await analyze(fen, currentDepth);
-            const selected = cfg.bulletMode ? await pickMove(fen, a) : a?.best;
-            // Return a structured result so the UI can distinguish an engine
-            // failure/timeout from a genuine "no game". Callers reading `.best`
-            // still work.
-            if (a && selected && !a.error) {
-                return { ...a, best: selected, fen, error: false };
-            }
-            return { ...a, best: null, error: true };
+        async hint(fen, fullStrength = false) {
+            const target = fullStrength ? null : cfg.elo;
+            const result = await analyze(fen, 10, 2, 3, target);
+            if (target !== null && target !== cfg.elo) return { error: true, cancelled: true };
+            return { ...result, fen };
         },
 
-        setElo(elo) {
-            const targetElo = isNaN(parseInt(elo)) ? 1300 : parseInt(elo);
-            
-            const t       = clamp((targetElo - 1000) / 1500, 0, 1);
-            cfg.elo       = targetElo;
-            
-            
-            cfg.depth     = Math.round(3 + t * 8);
-            
-            
-            cfg.thinkMin  = Math.round(Math.max(80, 320 - t * 240));
-            cfg.thinkMax  = Math.round(Math.max(300, 2000 - t * 1700));
-            
-            
-            cfg.wobble    = Math.max(0, 5 - t * 5);
-            cfg.badHoverChance  = Math.max(0, 0.20 - t * 0.20);
-            cfg.reconsiderChance = Math.max(0, 0.12 - t * 0.12);
-            
-            if (window.chessHelperMouse) {
-                window.chessHelperMouse.wobble = cfg.wobble;
-            }
-            clearCache();
+        setElo(value) {
+            const level = KnightAnalysis.elo(value);
+            if (level === cfg.elo) return;
+            cfg.elo = level;
+            // Do not play a delayed answer calculated at the previous level.
+            if (window.chessHelper?.autoPlay) this.cancelPendingMove();
         },
 
         updateConfig(newConfig) {
             Object.assign(cfg, newConfig);
             Object.assign(cfg, KnightAnalysis.settings(cfg));
-            clearCache();
+            // Analysis is keyed by position and depth. Saving UI preferences
+            // must not cancel an in-progress review or discard its results.
         },
 
         async playInstant(move) {
@@ -1236,12 +870,12 @@ window.chessHelperIntervals = {
             }
         },
 
-        getState: () => ({ ...state, phase: gamePhase(getFEN() || ''), queueSize: pendingAnalyses.size }),
+        getState: () => ({ ...state, elo: cfg.elo, phase: gamePhase(getFEN() || ''), queueSize: pendingAnalyses.size }),
 
         reset() {
             runGeneration++;
             state = { moves: 0, halfMoves: 0, eval: 0, justBlundered: false, lastWasCapture: false, quickMoveStreak: 0, thinking: false, lastMove: null, distractionTriggeredThisGame: false, depth: 0, bestMove: null };
-            running = false; lastFen = ''; prefetch = null;
+            running = false; lastFen = '';
             clearCache();
             for (const pending of pendingAnalyses.values()) pending.resolve({ error: true, best: null, moves: [] });
             pendingAnalyses.clear();

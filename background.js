@@ -120,7 +120,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                     target: 'offscreen',
                     type: 'ANALYZE',
                     fen: message.fen,
-                    depth: message.depth,
+                    depth: message.depth, lines: message.lines, elo: message.elo,
                     requestId: message.requestId,
                     tabId: tabId
                 }).catch((err) => {
@@ -130,7 +130,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                             target: 'offscreen',
                             type: 'ANALYZE',
                             fen: message.fen,
-                            depth: message.depth,
+                            depth: message.depth, lines: message.lines, elo: message.elo,
                             requestId: message.requestId,
                             tabId: tabId
                         }).catch(err2 => {
@@ -140,7 +140,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 });
             });
         } else {
-            const analysisPromise = localEngine.analyze(message.fen, message.depth);
+            const analysisPromise = localEngine.analyze(message.fen, message.depth, message.lines, message.elo);
 
             analysisPromise.then((result) => {
                 chrome.tabs.sendMessage(tabId, {

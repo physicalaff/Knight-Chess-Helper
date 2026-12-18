@@ -40,7 +40,7 @@ Use it to **study positions, review your games, prepare openings and train** aga
 
 | Feature | What it does |
 |---|---|
-| 🧠 **Local Stockfish engine** | Runs entirely in your browser via WebAssembly — no servers, no tracking |
+| 🧠 **Local Stockfish engine** | Stockfish 19 Lite runs in the browser via WebAssembly |
 | 📊 **Position strength bar** | Live centipawn evaluation with a clear numeric readout |
 | 🎯 **Best-move hints** | Draws the engine's recommended move as an arrow on the board |
 | 📖 **Opening book** | Recognises the opening and suggests theory-backed continuations |
@@ -73,11 +73,17 @@ The whole panel is available in both **dark** and **light** themes (see [Themes]
 | Mode | Purpose |
 |---|---|
 | 🎮 **Game** | The standard analysis view — evaluation, hints and stats while you play or review. |
-| 🔥 **Rage** | Higher engine strength for deeper analysis of sharp positions. |
+| 🔥 **Rage** | A second saved strength level and optional Bullet controls for bot games. |
 | 📊 **Analysis** | A dedicated panel for stepping through a game's key moments and evaluations. |
 | 〈〉 **Developer** | Diagnostics and debug information for contributors. |
 
-In **Analysis**, Knight grades the moves actually played and shows accuracy and an approximate performance Elo for each side. A dash means there were too few positions to estimate Elo. This estimate only describes that game and is separate from the account rating and the engine strength setting.
+Turn on **Auto hints** from the game tab to see arrows after each move on a study board or on your turn against a computer. Close the panel with **×**. A green dot on the floating icon indicates the saved preference. Disable **Top three moves** to see a single recommendation. Auto hints pause while reviewing a game, running autoplay or viewing another tab.
+
+In **Analysis**, use **+ PGN** for a complete move record or leave the field empty to use detected history. Choose a search depth and click **Review game**. Select a point on the chart, step with the arrow keys or click **Next mistake**. Use **Better** to compare a line and **Played** to return to the game. Click individual moves in the suggested line to see each position. The review board is independent of the site board.
+
+![Knight game review](screenshots/review-1.3.png)
+
+Knight grades the moves actually played and shows accuracy and an approximate performance Elo for each side. A dash means there were too few positions to estimate Elo. This estimate only describes that game and is separate from the account rating and the engine strength setting.
 
 **Match History** shows results Knight can verify from the game-over message. Each game is counted once while its ID is retained, and missing account ratings are shown as a dash. Older, unverified history is kept on disk but excluded from the new history and counters.
 
@@ -91,16 +97,9 @@ Open **Settings** from the gear icon at the bottom of the left rail. From here y
 
 Use **Hint hotkey** to assign any key or key combination to the hint action. Click **Set key**, press the desired key, and then use it directly on the board without opening the panel. The binding is ignored while you type in a text field.
 
-Strength presets adjust how deeply and how strongly the engine plays — handy when you want a training partner around your own level rather than full-strength Stockfish:
+The **Regular** and **Rage** sliders independently set Stockfish’s native target Elo, from 1320 to 3190. The number describes the engine setting and cannot predict an account rating. Choose a numeric preset to change the active mode. Switching modes restores the last value for that mode. The **Hints without the Elo limit** checkbox affects arrows only. The game review always uses its own depth with the strength limit disabled.
 
-| Preset | Engine depth | Style |
-|---|:--:|---|
-| **Beginner** | Low | Gentle, forgiving — great for learning |
-| **Intermediate** | Medium | Balanced club-level strength |
-| **Advanced** | High | Strong, near full-engine analysis |
-| **Aggressive** | Medium | Sharp, tactical preference |
-| **Positional** | Medium | Slow, solid, strategic preference |
-| **Custom** | Adjustable | Unlocks sliders to fine-tune strength yourself |
+In a review, filter by colour or grade to step through the selected moves. The evaluation graph covers the whole game. Choose **Save PGN** to download the reviewed main line, including Stockfish comments. The file omits player names and side variations.
 
 [↑ Back to contents](#-contents)
 
@@ -193,13 +192,13 @@ The **Knight Chess Helper** card should appear — make sure its toggle is **ON*
 ## 💬 FAQ
 
 **Is my data sent anywhere?**
-No. The engine runs locally via WebAssembly; your games never leave your machine.
+PGN review and evaluation run locally. Online opening lookups can send the position to Lichess. Optional telemetry sends a random client ID to a Google Apps Script endpoint.
 
 **Does it work offline?**
-Yes — once installed, analysis works without an internet connection.
+The engine works without a network connection on an already loaded board. Loading Chess.com and looking up openings online require a connection.
 
 **Which browsers are supported?**
-All Chromium browsers (Chrome, Edge, Brave, Opera). Firefox support is experimental.
+Knight targets Chromium browsers with Manifest V3 and offscreen document support.
 
 **How should I use it?**
 For analysis, study, opening prep and reviewing your own games. Please respect the Terms of Service of any platform where you play.

@@ -4,25 +4,6 @@ const $ = id => document.getElementById(id);
 
 const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 
-const TIERS = [
-    [1000, 'Beginner 👶'],
-    [1100, 'Casual 📈'],
-    [1200, 'Intermediate 🎓'],
-    [1300, 'Club Player ⚔️'],
-    [1400, 'Strong Club 🛡️'],
-    [1500, 'Advanced 🏆'],
-    [1750, 'Master 👑'],
-    [2000, 'Grandmaster 🔮'],
-    [2300, 'Super GM 🌌'],
-    [2500, 'Stockfish Engine 👾']
-];
-
-function eloTier(v) {
-    let tier = TIERS[0][1];
-    for (const [n, label] of TIERS) { if (v >= n) tier = label; }
-    return tier;
-}
-
 let root, bubble, panel;
 let hintTimeout = null;
 const drag = { on: false, moved: false, ox: 0, oy: 0, ix: 0, iy: 0, vx: 0, vy: 0, lx: 0, ly: 0, lt: 0 };
@@ -39,7 +20,7 @@ const TRANSLATIONS = {
         setup_yes: "Да, помочь",
         setup_no: "Нет, спасибо",
         setup_finish: "Готово",
-        autoplay: "Авто-игра",
+        autoplay: "Автоигра с ботом",
         active: "Активен",
         eval: "Оценка",
         moves: "Ходы",
@@ -67,17 +48,9 @@ const TRANSLATIONS = {
         settings: "Настройки",
         telemetry: "Анонимная телеметрия",
         debug_mode: "Debug Overlay в углу",
-        profile: "Профиль поведения",
+        profile: "Настройка силы",
         custom_settings: "Ручные настройки",
-        blunder_rate: "Частота ошибок",
         mouse_speed: "Скорость мыши",
-        think_variance: "Разброс времени",
-        antiban: "Анти-бан функции",
-        rand_depth: "Рандомизация глубины",
-        fatigue: "Имитация усталости",
-        distractions: "Случайные отвлечения",
-        pondering: "Фоновый расчет",
-        misclicks: "Имитация мискликов",
         theme: "Темная тема",
         export: "Экспорт JSON",
         import: "Импорт JSON",
@@ -92,10 +65,10 @@ const TRANSLATIONS = {
         mode_regular: "Обычный",
         mode_rage: "Рейдж",
         guide_title: "Инструкция и Риски",
-        guide_regular: "Безопасный режим. Показывает лучшие ходы стрелками на доске. Автоматически ходы не делает.",
-        guide_rage: "Максимальная сила. В сочетании с включенным режимом 'Пуля' клик по кнопке 'Подсказка' мгновенно делает ход за 1-3 сек.",
+        guide_regular: "Настройте силу Stockfish ползунком. Стрелка №1 показывает выбранный движком ход.",
+        guide_rage: "У режима свой Elo. В режиме «Пуля» ручная подсказка может выполнить ход против бота, если автоподсказки выключены.",
         guide_warn_title: "Предупреждение",
-        guide_warn_text: "Использование авто-игры в рейтинговых матчах может привести к блокировке вашего аккаунта. Играйте осторожно!",
+        guide_warn_text: "Используйте расширение только для разбора и игры с компьютером. Соблюдайте правила площадки.",
         auto_new_game: "Авто новая игра"
     },
     en: {
@@ -107,7 +80,7 @@ const TRANSLATIONS = {
         setup_yes: "Yes, help",
         setup_no: "No, thanks",
         setup_finish: "Finish",
-        autoplay: "Auto-play",
+        autoplay: "Bot autoplay",
         active: "Active",
         eval: "Eval",
         moves: "Moves",
@@ -135,17 +108,9 @@ const TRANSLATIONS = {
         settings: "Settings",
         telemetry: "Anonymous Telemetry",
         debug_mode: "Debug Overlay",
-        profile: "Human Profile",
+        profile: "Strength preset",
         custom_settings: "Custom Controls",
-        blunder_rate: "Blunder Rate",
         mouse_speed: "Mouse Speed",
-        think_variance: "Think Variance",
-        antiban: "Anti-Ban Features",
-        rand_depth: "Randomize Depth",
-        fatigue: "Fatigue Emulation",
-        distractions: "Random Distractions",
-        pondering: "Pondering (Background)",
-        misclicks: "Simulate Misclicks",
         theme: "Dark Theme",
         export: "Export JSON",
         import: "Import JSON",
@@ -160,10 +125,10 @@ const TRANSLATIONS = {
         mode_regular: "Regular",
         mode_rage: "Rage",
         guide_title: "Guide & Risks",
-        guide_regular: "Safe mode. Displays best moves via arrows on board. Does not make moves automatically.",
-        guide_rage: "Maximum power. Combined with 'Bullet Mode', clicking the 'Show hint' button instantly plays the move in 1-3s.",
+        guide_regular: "Set the engine strength with the slider. Arrow 1 shows the engine’s selection.",
+        guide_rage: "Rage stores a separate Elo. With Bullet enabled and auto hints off, the manual hint can play a move against a bot.",
         guide_warn_title: "Warning",
-        guide_warn_text: "Abusing automated play in rated matches can lead to account bans. Play responsibly!",
+        guide_warn_text: "Use only for analysis and computer games. Follow the platform rules.",
         auto_new_game: "Auto New Game"
     }
 };
@@ -172,21 +137,21 @@ let appConfig = {
     lang: null,
     telemetryEnabled: null,
     preset: 'positional',
-    elo: 1300,
+    elo: 1500,
+    regularElo: 1500,
+    rageElo: 2300,
+    fullHints: false,
+    lookupOpenings: false,
     blunders: 0.04,
     mouseSpeed: 1.0,
     thinkVariance: 1.0,
-    randDepthEnabled: true,
-    fatigueEnabled: true,
-    distractionsEnabled: true,
-    ponderingEnabled: true,
-    misclicksEnabled: true,
     darkTheme: true,
     wins: 0,
     games: 0,
     gameHistory: [],
     rageMode: false,
     bulletMode: false,
+    autoHints: false,
     hintHotkey: '',
     autoNewGame: false,
     debugMode: false,
@@ -209,7 +174,7 @@ let appConfig = {
     debugShowBestMove: true,
     debugShowEval: true,
     debugShowFps: true,
-    debugShowHumanizer: true,
+    debugShowStrength: true,
     debugShowMemory: true,
     ...KnightAnalysis.settings(),
     activeProfile: 'default',
@@ -259,6 +224,9 @@ function mergeKnownSettings(input) {
             if (Object.hasOwn(input, key)) merged[key] = input[key];
         }
     }
+    if (!['ru','en',null].includes(merged.lang)) merged.lang = null;
+    merged.autoHints = merged.autoHints === true;
+    Object.assign(merged, KnightAnalysis.levels(input || merged));
     return Object.assign(merged, KnightAnalysis.settings(merged));
 }
 
@@ -287,7 +255,7 @@ async function init() {
         Object.assign(appConfig, KnightAnalysis.settings(appConfig));
         matchHistory = (await window.chessHelperStats?.getStats())?.history ?? [];
         if (typeof appConfig.elo !== 'number' || isNaN(appConfig.elo)) {
-            appConfig.elo = 1300;
+            appConfig.elo = 1500;
         }
         if (typeof appConfig.blunders !== 'number' || isNaN(appConfig.blunders)) {
             appConfig.blunders = 0.04;
@@ -314,11 +282,21 @@ async function init() {
 
         bubble = el('div', { id: 'ch-bubble' });
         bubble.innerHTML = svgKnight();
+        bubble.setAttribute('role','button');
+        bubble.tabIndex = 0;
+        bubble.setAttribute('aria-label','Knight');
+        bubble.setAttribute('aria-expanded','false');
+        bubble.onkeydown = e => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); togglePanel(); }
+        };
         drag.ox = window.innerWidth - 76;
         drag.oy = 100;
         syncBubble();
 
-        panel = el('div', { id: 'ch-panel' });
+        panel = el('div', { id: 'ch-panel', inert: true });
+        new ResizeObserver(() => {
+            if (panel.classList.contains('open')) positionPanel();
+        }).observe(panel);
         
         if (!appConfig.lang) {
             panel.innerHTML = setupHTML();
@@ -350,6 +328,9 @@ async function init() {
             syncModeUI();
         }
 
+        window.chessHelperIntervals.register('auto_hints', KnightHints.tick, 180);
+        window.addEventListener('ch:gameover', e => KnightHints.finished(e.detail));
+        window.addEventListener('ch:reset', () => { KnightHints.newGame(); KnightReview.cancel(true); });
         window.chessHelperIntervals.register('sync_color', syncColor, 1800);
         window.chessHelperIntervals.register('sync_stats', syncStats, 2200);
 
@@ -411,6 +392,11 @@ async function init() {
                 if (bindStatus) bindStatus.textContent = hintHotkeyCapture
                     ? t('hint_hotkey_waiting')
                     : (appConfig.hintHotkey ? formatHotkey(appConfig.hintHotkey) : t('hint_hotkey_none'));
+                return;
+            }
+            if (e.key === 'Escape' && panel.classList.contains('open') && panel.contains(e.target)) {
+                closePanel();
+                bubble.focus({ preventScroll: true });
                 return;
             }
             if (!e.repeat && appConfig.hintHotkey && !isEditableTarget(e.target)
@@ -569,6 +555,40 @@ function panelHTML() {
     </div>
 
     <div id="ch-normal-controls">
+        <div class="control-card" id="ch-hints-card">
+            <label class="kh-row">
+                <span><b>${appConfig.lang === 'ru' ? 'Автоподсказки' : 'Auto hints'}</b>
+                <small id="ch-auto-status" aria-live="polite"></small></span>
+                <input type="checkbox" role="switch" id="ch-auto-hints">
+                <span class="kh-track" aria-hidden="true"></span>
+            </label>
+            <label class="kh-three"><input id="ch-top-arrows" type="checkbox" ${appConfig.boardTopThree ? 'checked' : ''}>
+                ${appConfig.lang === 'ru' ? 'Три лучших хода' : 'Top three moves'}</label>
+        </div>
+        <div id="ch-actions">
+            <button class="ch-action" id="ch-hint-btn">
+                <span id="ch-hint-icon">⬡</span>
+                <span id="ch-hint-text">${t('hint')}</span>
+            </button>
+            <button class="ch-action ch-action-outline" id="ch-reset-btn">
+                <span>↺ ${t('reset')}</span>
+            </button>
+        </div>
+
+        <div id="ch-elo-section">
+            <div id="ch-elo-top">
+                <label id="ch-elo-tier" for="ch-elo-range"></label>
+                <output id="ch-elo-num" for="ch-elo-range"></output>
+            </div>
+            <div id="ch-elo-bar-wrap">
+                <div id="ch-elo-bar-fill"></div>
+                <input type="range" id="ch-elo-range" min="1320" max="3190" step="10" value="${appConfig.elo}">
+            </div>
+            <div id="ch-elo-ends"><span>1320</span><span>Stockfish 19 Lite</span><span>3190</span></div>
+            <label class="kh-three"><input type="checkbox" id="ch-full-hints" ${appConfig.fullHints ? 'checked' : ''}>
+                ${appConfig.lang === 'ru' ? 'Подсказки без лимита Elo' : 'Hints without the Elo limit'}</label>
+        </div>
+
         <div id="ch-stats">
             <div class="ch-stat">
                 <span class="ch-stat-n" id="st-moves">0</span>
@@ -598,15 +618,17 @@ function panelHTML() {
                 </label>
             </div>
 
-            <div style="display:grid;gap:8px;padding:10px 0;font-size:11px;">
+            <details id="ch-timing"><summary>${appConfig.lang === 'ru' ? 'Параметры автоигры' : 'Autoplay options'}</summary>
+            <div class="kh-options">
                 <div style="display:flex;gap:8px;">
-                    <label>Min (s) <input id="ch-delay-min" type="number" min="0" max="60" step="0.1" value="${appConfig.autoplayMinSeconds}" style="width:70px;"></label>
-                    <label>Max (s) <input id="ch-delay-max" type="number" min="0" max="60" step="0.1" value="${appConfig.autoplayMaxSeconds}" style="width:70px;"></label>
+                    <label>${appConfig.lang === "ru" ? "От (с)" : "Min (s)"} <input id="ch-delay-min" type="number" min="0" max="60" step="0.1" value="${appConfig.autoplayMinSeconds}" style="width:70px;"></label>
+                    <label>${appConfig.lang === "ru" ? "До (с)" : "Max (s)"} <input id="ch-delay-max" type="number" min="0" max="60" step="0.1" value="${appConfig.autoplayMaxSeconds}" style="width:70px;"></label>
                 </div>
-                <label><input id="ch-random-top" type="checkbox" ${appConfig.randomTopMoves ? 'checked' : ''}> ${appConfig.lang === 'ru' ? 'Случайный ход из топ-10' : 'Random move from top 10'}</label>
-                <label><input id="ch-top-arrows" type="checkbox" ${appConfig.boardTopThree ? 'checked' : ''}> ${appConfig.lang === 'ru' ? 'Подсказка: три стрелки' : 'Hint: top-three arrows'}</label>
-                <small>${appConfig.lang === 'ru' ? 'Задержка после анализа; движение мыши добавляет время.' : 'Delay after analysis; mouse movement adds time.'}</small>
+                <label><input id="ch-book-info" type="checkbox" ${appConfig.lookupOpenings ? 'checked' : ''}> ${appConfig.lang === 'ru' ? 'Название дебюта через Lichess (отправляет FEN)' : 'Opening name via Lichess (sends FEN)'}</label>
+
+                <small>${appConfig.lang === 'ru' ? 'Задержка после расчёта хода.' : 'Delay after analysis; mouse movement adds time.'}</small>
             </div>
+            </details>
             <div id="ch-bullet-row" class="hidden">
                 <div id="ch-bullet-left">
                     <div id="ch-bullet-indicator"></div>
@@ -619,33 +641,12 @@ function panelHTML() {
             </div>
         </div>
 
-        <div id="ch-elo-section">
-            <div id="ch-elo-top">
-                <span id="ch-elo-tier">Club Player</span>
-                <span id="ch-elo-num">${appConfig.elo}</span>
-            </div>
-            <div id="ch-elo-bar-wrap">
-                <div id="ch-elo-bar-fill"></div>
-                <input type="range" id="ch-elo-range" min="1000" max="${appConfig.rageMode ? 2500 : 1500}" step="50" value="${appConfig.elo}">
-            </div>
-        </div>
-
         <div id="ch-log-section">
             <div id="ch-log-header">
                 <span>${t('last_moves')}</span>
                 <button id="ch-log-clear">${t('clear')}</button>
             </div>
             <div id="ch-log-list"></div>
-        </div>
-
-        <div id="ch-actions">
-            <button class="ch-action" id="ch-hint-btn">
-                <span id="ch-hint-icon">⬡</span>
-                <span id="ch-hint-text">${t('hint')}</span>
-            </button>
-            <button class="ch-action ch-action-outline" id="ch-reset-btn">
-                <span>↺ ${t('reset')}</span>
-            </button>
         </div>
 
         <div id="ch-history-section">
@@ -668,62 +669,7 @@ function panelHTML() {
         </div>
     </div>
 
-    <div id="ch-analysis-panel" class="hidden" style="padding:12px 18px;">
-        <p class="ch-analysis-promo">${appConfig.lang === 'ru' ? 'Бесплатный глубокий анализ партии Chess.com!' : 'Free deep match analysis for Chess.com!'}</p>
-        
-        <button class="ch-action" id="ch-start-analysis-btn" style="margin-bottom:12px;width:100%;">
-            <span>📊 ${appConfig.lang === 'ru' ? 'Запустить Анализ' : 'Start Analysis'}</span>
-        </button>
-        
-        <div id="ch-analysis-progress" class="hidden" style="margin-bottom:12px;display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;">
-            <div id="ch-analysis-progress-bar-wrap" style="width:100%;height:6px;background:var(--border);border-radius:3px;overflow:hidden;">
-                <div id="ch-analysis-progress-bar-fill" style="width:0%;height:100%;background:var(--border-glow);transition:width 0.15s ease;"></div>
-            </div>
-            <span id="ch-analysis-progress-text" style="font-size:11px;color:var(--text-sub);font-weight:600;">Анализируем...</span>
-        </div>
-
-        <div id="ch-analysis-results" class="hidden">
-            <div id="ch-analysis-accuracy-cards" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
-                <div class="ch-analysis-acc-card white" style="background:rgba(0,0,0,0.3);border:1px solid var(--border);border-left:4px solid #fff;border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;align-items:center;gap:2px;">
-                    <span class="ch-acc-label" style="font-size:8px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">${t('review_accuracy_white')}</span>
-                    <span class="ch-acc-val" id="ch-acc-white" style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:800;color:var(--text);">-%</span>
-                    <small>${t('review_elo')}: <strong id="ch-elo-white">—</strong></small>
-                </div>
-                <div class="ch-analysis-acc-card black" style="background:rgba(0,0,0,0.3);border:1px solid var(--border);border-left:4px solid #60a5fa;border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;align-items:center;gap:2px;">
-                    <span class="ch-acc-label" style="font-size:8px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">${t('review_accuracy_black')}</span>
-                    <span class="ch-acc-val" id="ch-acc-black" style="font-family:'Plus Jakarta Sans',sans-serif;font-size:18px;font-weight:800;color:var(--text);">-%</span>
-                    <small>${t('review_elo')}: <strong id="ch-elo-black">—</strong></small>
-                </div>
-            </div>
-            <p class="ch-analysis-promo">${t('review_elo_note')}</p>
-            
-            <div class="ch-analysis-counters-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:14px;padding:10px;margin-bottom:12px;">
-                <div class="counter-col" style="display:flex;flex-direction:column;gap:4px;">
-                    <span class="counter-header-tag w" style="font-size:10px;font-weight:800;text-align:center;text-transform:uppercase;color:#fff;border-bottom:1px solid var(--border);margin-bottom:4px;padding-bottom:2px;">White</span>
-                    <div class="counter-row best" style="display:flex;justify-content:space-between;font-size:10px;color:#10b981;"><span class="badge" style="font-weight:700;">Best</span><strong id="cnt-w-best">0</strong></div>
-                    <div class="counter-row excellent" style="display:flex;justify-content:space-between;font-size:10px;color:#34d399;"><span class="badge" style="font-weight:700;">Excellent</span><strong id="cnt-w-excellent">0</strong></div>
-                    <div class="counter-row good" style="display:flex;justify-content:space-between;font-size:10px;color:#9ca3af;"><span class="badge" style="font-weight:700;">Good</span><strong id="cnt-w-good">0</strong></div>
-                    <div class="counter-row inaccuracy" style="display:flex;justify-content:space-between;font-size:10px;color:#fbbf24;"><span class="badge" style="font-weight:700;">Inaccuracy</span><strong id="cnt-w-inaccuracy">0</strong></div>
-                    <div class="counter-row mistake" style="display:flex;justify-content:space-between;font-size:10px;color:#fb923c;"><span class="badge" style="font-weight:700;">Mistake</span><strong id="cnt-w-mistake">0</strong></div>
-                    <div class="counter-row blunder" style="display:flex;justify-content:space-between;font-size:10px;color:#f87171;"><span class="badge" style="font-weight:700;">Blunder</span><strong id="cnt-w-blunder">0</strong></div>
-                </div>
-                <div class="counter-col" style="display:flex;flex-direction:column;gap:4px;">
-                    <span class="counter-header-tag b" style="font-size:10px;font-weight:800;text-align:center;text-transform:uppercase;color:#60a5fa;border-bottom:1px solid var(--border);margin-bottom:4px;padding-bottom:2px;">Black</span>
-                    <div class="counter-row best" style="display:flex;justify-content:space-between;font-size:10px;color:#10b981;"><span class="badge" style="font-weight:700;">Best</span><strong id="cnt-b-best">0</strong></div>
-                    <div class="counter-row excellent" style="display:flex;justify-content:space-between;font-size:10px;color:#34d399;"><span class="badge" style="font-weight:700;">Excellent</span><strong id="cnt-b-excellent">0</strong></div>
-                    <div class="counter-row good" style="display:flex;justify-content:space-between;font-size:10px;color:#9ca3af;"><span class="badge" style="font-weight:700;">Good</span><strong id="cnt-b-good">0</strong></div>
-                    <div class="counter-row inaccuracy" style="display:flex;justify-content:space-between;font-size:10px;color:#fbbf24;"><span class="badge" style="font-weight:700;">Inaccuracy</span><strong id="cnt-b-inaccuracy">0</strong></div>
-                    <div class="counter-row mistake" style="display:flex;justify-content:space-between;font-size:10px;color:#fb923c;"><span class="badge" style="font-weight:700;">Mistake</span><strong id="cnt-b-mistake">0</strong></div>
-                    <div class="counter-row blunder" style="display:flex;justify-content:space-between;font-size:10px;color:#f87171;"><span class="badge" style="font-weight:700;">Blunder</span><strong id="cnt-b-blunder">0</strong></div>
-                </div>
-            </div>
-
-            <div id="ch-analysis-moves-header" style="font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted);font-weight:800;margin-bottom:6px;">
-                <span>${appConfig.lang === 'ru' ? 'Ходы и Оценки' : 'Moves & Eval'}</span>
-            </div>
-            <div id="ch-analysis-moves-list" style="display:flex;flex-direction:column;gap:5px;max-height:160px;overflow-y:auto;padding-right:4px;"></div>
-        </div>
-    </div>
+    ${KnightReview.html()}
 
     <div id="ch-developer-panel" class="hidden" style="padding:12px 18px;display:flex;flex-direction:column;gap:12px;">
         <div class="developer-settings" style="display:flex;flex-direction:column;gap:6px;background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:14px;padding:12px;">
@@ -800,11 +746,11 @@ function panelHTML() {
         <div class="settings-group">
             <label class="settings-label">${t('profile')}</label>
             <select id="set-preset" class="settings-select">
-                <option value="beginner">Beginner</option>
-                <option value="intermediate">Intermediate</option>
-                <option value="advanced">Advanced</option>
-                <option value="aggressive">Aggressive</option>
-                <option value="positional">Positional</option>
+                <option value="beginner">1320 Elo</option>
+                <option value="intermediate">1600 Elo</option>
+                <option value="advanced">2200 Elo</option>
+                <option value="aggressive">${appConfig.lang === "ru" ? "Быстро · сохранить Elo" : "Fast · keep Elo"}</option>
+                <option value="positional">${appConfig.lang === "ru" ? "Спокойно · сохранить Elo" : "Steady · keep Elo"}</option>
                 <option value="custom">Custom</option>
             </select>
         </div>
@@ -830,49 +776,11 @@ function panelHTML() {
         <div id="custom-sliders" class="hidden">
             <div class="settings-group">
                 <div class="slider-header">
-                    <span>${t('blunder_rate')}</span>
-                    <span id="val-blunders">4%</span>
-                </div>
-                <input type="range" id="slider-blunders" min="0" max="30" step="1" value="4">
-            </div>
-            <div class="settings-group">
-                <div class="slider-header">
                     <span>${t('mouse_speed')}</span>
                     <span id="val-speed">1.0x</span>
                 </div>
                 <input type="range" id="slider-speed" min="5" max="25" step="1" value="10">
             </div>
-            <div class="settings-group">
-                <div class="slider-header">
-                    <span>${t('think_variance')}</span>
-                    <span id="val-variance">1.0x</span>
-                </div>
-                <input type="range" id="slider-variance" min="2" max="20" step="1" value="10">
-            </div>
-        </div>
-
-        <div class="settings-group">
-            <label class="settings-label">${t('antiban')}</label>
-            <label class="switch-row">
-                <span>${t('rand_depth')}</span>
-                <input type="checkbox" id="set-rand-depth">
-            </label>
-            <label class="switch-row">
-                <span>${t('fatigue')}</span>
-                <input type="checkbox" id="set-fatigue">
-            </label>
-            <label class="switch-row">
-                <span>${t('distractions')}</span>
-                <input type="checkbox" id="set-distractions">
-            </label>
-            <label class="switch-row">
-                <span>${t('pondering')}</span>
-                <input type="checkbox" id="set-pondering">
-            </label>
-            <label class="switch-row">
-                <span>${t('misclicks')}</span>
-                <input type="checkbox" id="set-misclicks">
-            </label>
         </div>
 
         <div class="settings-group">
@@ -884,7 +792,6 @@ function panelHTML() {
                 <div><span>${appConfig.lang === 'ru' ? 'Ср. время поиска' : 'Avg search time'}:</span> <strong id="stat-avg-search">0ms</strong></div>
                 <div><span>${appConfig.lang === 'ru' ? 'Ср. глубина расчета' : 'Avg calculation depth'}:</span> <strong id="stat-avg-depth">0</strong></div>
                 <div><span>${appConfig.lang === 'ru' ? 'Сыграно ходов' : 'Moves played'}:</span> <strong id="stat-moves-cnt">0</strong></div>
-                <div><span>${appConfig.lang === 'ru' ? 'Ср. точность движка' : 'Avg engine accuracy'}:</span> <strong id="stat-avg-accuracy">0%</strong></div>
             </div>
         </div>
 
@@ -919,8 +826,8 @@ function panelHTML() {
                     <input type="checkbox" id="set-debug-fps">
                 </label>
                 <label class="switch-row" style="font-size:10px;margin:0;padding:2px 0;">
-                    <span>Humanizer</span>
-                    <input type="checkbox" id="set-debug-humanizer">
+                    <span>Stockfish Elo</span>
+                    <input type="checkbox" id="set-debug-strength">
                 </label>
                 <label class="switch-row" style="font-size:10px;margin:0;padding:2px 0;">
                     <span>Memory</span>
@@ -1011,7 +918,7 @@ async function selectTelemetry(enabled) {
         syncColor();
         applyConfigToEngine();
         syncModeUI();
-        panel.classList.add('open');
+        openPanel();
     }, 300);
 }
 
@@ -1027,15 +934,11 @@ function applyConfigToEngine() {
         window.chessHelperMouse.bulletMode = appConfig.bulletMode;
     }
     window.chessHelperEngine?.updateConfig({
+        lookupOpenings: appConfig.lookupOpenings,
         preset: appConfig.preset,
         blunders: appConfig.blunders,
         mouseSpeed: mSpeed,
         thinkVariance: appConfig.thinkVariance,
-        randDepthEnabled: appConfig.randDepthEnabled,
-        fatigueEnabled: appConfig.fatigueEnabled,
-        distractionsEnabled: appConfig.distractionsEnabled,
-        ponderingEnabled: appConfig.ponderingEnabled,
-        misclicksEnabled: appConfig.misclicksEnabled,
         bulletMode: appConfig.bulletMode,
         ...KnightAnalysis.settings(appConfig)
     });
@@ -1057,6 +960,10 @@ function switchView(fromId, toId) {
 }
 
 function bindEvents() {
+    panel.classList.remove('kr-open');
+    KnightHints.reset();
+    renderLog();
+    renderHistory();
     $('ch-close').onclick = closePanel;
     $('ch-settings-btn').onclick = async () => {
         switchView('ch-main-view', 'ch-settings-view');
@@ -1094,22 +1001,29 @@ function bindEvents() {
 
     const autoplay = $('ch-autoplay');
     const saveAnalysisControls = () => {
+        appConfig.fullHints = $('ch-full-hints').checked;
+        appConfig.lookupOpenings = $('ch-book-info').checked;
         Object.assign(appConfig, KnightAnalysis.settings({
             ...appConfig,
             autoplayMinSeconds: $('ch-delay-min').valueAsNumber,
             autoplayMaxSeconds: $('ch-delay-max').valueAsNumber,
-            randomTopMoves: $('ch-random-top').checked,
             boardTopThree: $('ch-top-arrows').checked
         }));
         $('ch-delay-min').value = appConfig.autoplayMinSeconds;
         $('ch-delay-max').value = appConfig.autoplayMaxSeconds;
-        clearMoveArrows();
+        KnightHints.reset();
         saveSettings();
     };
-    ['ch-delay-min', 'ch-delay-max', 'ch-random-top', 'ch-top-arrows'].forEach(id => {
+    ['ch-delay-min', 'ch-delay-max', 'ch-full-hints', 'ch-book-info', 'ch-top-arrows'].forEach(id => {
         $(id).addEventListener('change', saveAnalysisControls);
     });
     autoplay.addEventListener('change', () => {
+        KnightHints.reset();
+        if (autoplay.checked && KnightStudy.studyMode(location.pathname) !== 'bot') {
+            autoplay.checked = false;
+            showNotification(appConfig.lang === 'ru' ? 'Автоигра доступна только с ботом' : 'Autoplay is for computer games only');
+            return;
+        }
         window.chessHelper.autoPlay = autoplay.checked;
         $('ch-ap-indicator').classList.toggle('active', autoplay.checked);
         $('ch-ap-label').textContent = autoplay.checked ? t('active') : t('autoplay');
@@ -1128,27 +1042,14 @@ function bindEvents() {
         saveSettings();
     });
 
-    const range  = $('ch-elo-range');
-    const eloNum = $('ch-elo-num');
-    const fill   = $('ch-elo-bar-fill');
-
-    function syncElo(save = false) {
-        let v   = parseInt(range.value);
-        if (isNaN(v)) v = 1300;
-        
-        const minVal = parseInt(range.min) || 1000;
-        const maxVal = parseInt(range.max) || 1500;
-        const pct = ((v - minVal) / (maxVal - minVal)) * 100;
-        
-        eloNum.textContent     = v;
-        $('ch-elo-tier').textContent  = eloTier(v);
-        fill.style.width       = `${pct}%`;
-        appConfig.elo = v;
-        if (save) saveSettings();
-        window.chessHelperEngine?.setElo(v);
-    }
-    range.addEventListener('input', () => syncElo(true));
-    syncElo(false);
+    const range = $('ch-elo-range');
+    range.addEventListener('input', () => {
+        const level = KnightAnalysis.elo(range.valueAsNumber);
+        appConfig[appConfig.rageMode ? 'rageElo' : 'regularElo'] = level;
+        syncStrength();
+    });
+    range.addEventListener('change', saveSettings);
+    syncStrength();
 
     $('ch-hint-btn').onclick = async () => {
         const eng = window.chessHelperEngine;
@@ -1160,11 +1061,14 @@ function bindEvents() {
             return;
         }
 
+        if (typeof KnightHints !== 'undefined') KnightHints.reset();
+        if (hintTimeout) clearTimeout(hintTimeout);
         icon.textContent = '…'; 
         txt.textContent = t('analyzing');
         $('ch-hint-btn').disabled = true;
 
         const fen = eng.getFEN();
+        const originalMode = [appConfig.rageMode, appConfig.bulletMode, appConfig.elo, appConfig.fullHints, appConfig.autoHints].join();
 
         // No board / no readable position -> genuinely "no game".
         if (!fen) {
@@ -1181,14 +1085,22 @@ function bindEvents() {
 
         let hintResult = null;
         try {
-            hintResult = await eng.hint(fen);
+            const instant = appConfig.rageMode && appConfig.bulletMode && !appConfig.autoHints
+                && typeof KnightStudy !== 'undefined' && KnightStudy.studyMode(location.pathname) === 'bot';
+            hintResult = await eng.hint(fen, appConfig.fullHints && !instant);
         } catch (err) {
             console.error('[ch:ui] hint failed:', err);
             hintResult = null;
         }
 
+        if (typeof KnightReview !== 'undefined' && KnightReview.busy()) {
+            txt.textContent = t('hint');
+            icon.textContent = '⬡';
+            return;
+        }
         $('ch-hint-btn').disabled = false;
-        if (eng.getFEN() !== fen) {
+        const currentMode = [appConfig.rageMode, appConfig.bulletMode, appConfig.elo, appConfig.fullHints, appConfig.autoHints].join();
+        if (currentMode !== originalMode || hintResult?.cancelled || eng.getFEN() !== fen || icon.isConnected === false) {
             txt.textContent = t('hint');
             icon.textContent = '⬡';
             return;
@@ -1203,11 +1115,11 @@ function bindEvents() {
         const failed = hintResult && typeof hintResult === 'object' && hintResult.error;
 
         if (move) {
-            if (appConfig.rageMode && appConfig.bulletMode) {
+            if (appConfig.rageMode && appConfig.bulletMode && !appConfig.autoHints && KnightStudy.studyMode(location.pathname) === 'bot') {
                 window.chessHelperEngine?.playInstant(move);
             } else {
                 if (eng.getFEN() === fen) drawMoveArrows(appConfig.boardTopThree && hintResult?.moves?.length
-                    ? hintResult.moves.slice(0, 3).map(m => m.move) : [move], fen);
+                    ? [move, ...hintResult.moves.map(m => m.move)] : [move], fen);
             }
             txt.textContent = `${t('hint')}: ${move.toUpperCase()}`;
             icon.textContent = '✓';
@@ -1249,7 +1161,8 @@ function bindEvents() {
     $('ch-log-clear').onclick = () => { moveLog.length = 0; renderLog(); };
 
     
-    $('ch-start-analysis-btn').onclick = runGameReview;
+    KnightReview.bind();
+    KnightHints.bind();
 
     const tabDevEl = $('tab-mode-developer');
     if (tabDevEl) {
@@ -1284,83 +1197,10 @@ function bindEvents() {
     }
 }
 
-async function runGameReview(event) {
-    const engine = window.chessHelperEngine;
-    const nodes = {
-        start: event.currentTarget, progress: $('ch-analysis-progress'), results: $('ch-analysis-results'),
-        fill: $('ch-analysis-progress-bar-fill'), status: $('ch-analysis-progress-text'),
-        list: $('ch-analysis-moves-list')
-    };
-    if (!engine || nodes.start.disabled) return;
-    const controller = engine.getFensFromController?.();
-    const fens = KnightAnalysis.reviewPositions(controller?.length >= 2 ? controller : (window.chessHelperGameFENs || []));
-    if (fens.length < 2) {
-        showNotification(t('review_empty'), 'info');
-        return;
-    }
-
-    nodes.start.disabled = true;
-    nodes.progress.classList.remove('hidden');
-    nodes.results.classList.add('hidden');
-    nodes.fill.style.width = '0%';
-    const moves = [];
-    const ru = appConfig.lang === 'ru';
-    const path = window.location.pathname;
-    let previous = null;
-    try {
-        for (let i = 0; i < fens.length; i++) {
-            if (!nodes.start.isConnected || window.location.pathname !== path) return;
-            nodes.status.textContent = ru ? `\u041f\u043e\u0437\u0438\u0446\u0438\u044f ${i + 1} / ${fens.length}` : `Position ${i + 1} / ${fens.length}`;
-            const fen = fens[i];
-            const current = KnightAnalysis.validFen(fen) ? await engine.analyze(fen, 10) : null;
-            if (current?.cancelled || !nodes.start.isConnected || window.location.pathname !== path) return;
-            if (i > 0) {
-                const move = KnightAnalysis.reviewMove(fens[i - 1], fen, previous, current);
-                if (move) moves.push({ ...move, ply: i - 1 });
-            }
-            previous = current;
-            nodes.fill.style.width = `${Math.round((i + 1) / fens.length * 100)}%`;
-        }
-        if (!moves.length) {
-            showNotification(t('review_failed'), 'error');
-            return;
-        }
-        for (const [color, label] of [['w', 'white'], ['b', 'black']]) {
-            const summary = KnightAnalysis.reviewSummary(moves, color);
-            $(`ch-acc-${label}`).textContent = summary.accuracy === null ? '\u2014' : `${summary.accuracy}%`;
-            $(`ch-elo-${label}`).textContent = summary.elo === null ? '\u2014' : `\u2248 ${summary.elo}`;
-            for (const grade of KnightAnalysis.grades) {
-                $(`cnt-${color}-${grade}`).textContent = moves.filter(move => move.color === color && move.grade === grade).length;
-            }
-        }
-        const labels = ru ? ['\u041b\u0443\u0447\u0448\u0438\u0439', '\u041e\u0442\u043b\u0438\u0447\u043d\u044b\u0439', '\u0425\u043e\u0440\u043e\u0448\u0438\u0439', '\u041d\u0435\u0442\u043e\u0447\u043d\u043e\u0441\u0442\u044c', '\u041e\u0448\u0438\u0431\u043a\u0430', '\u0417\u0435\u0432\u043e\u043a']
-            : ['Best', 'Excellent', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'];
-        const [, initialTurn, , , , initialMove] = fens[0]?.split(' ') ?? [];
-        nodes.list.replaceChildren(...moves.map(move => {
-            const number = (Number(initialMove) || 1) + Math.floor((move.ply + (initialTurn === 'b' ? 1 : 0)) / 2);
-            const notation = `${number}${move.color === 'w' ? '.' : '...'} ${move.move.toUpperCase()}`;
-            const rating = move.score.mate ? `${move.score.mate < 0 ? '-' : ''}#${move.score.terminal ? '' : Math.abs(move.score.mate)}`
-                : `${move.score.eval > 0 ? '+' : ''}${move.score.eval.toFixed(1)}`;
-            const row = el('div', { className: `ch-analysis-move-row ${move.grade}` });
-            row.innerHTML = `<span class="ch-an-move-text">${notation}</span>
-                <span class="ch-an-move-badge ${move.grade}">${labels[KnightAnalysis.grades.indexOf(move.grade)]}</span>
-                <span class="ch-an-move-eval">${rating}</span>`;
-            row.onclick = () => {
-                if (KnightAnalysis.positionKey(engine.getFEN()) === KnightAnalysis.positionKey(move.before)) drawArrow(move.bestMove);
-            };
-            return row;
-        }));
-        nodes.results.classList.remove('hidden');
-    } catch (error) {
-        console.error('[ch:ui] Review failed:', error);
-        showNotification(t('review_failed'), 'error');
-    } finally {
-        nodes.progress.classList.add('hidden');
-        nodes.start.disabled = false;
-    }
-}
-
 function switchTab(tab) {
+    panel.classList.toggle('kr-open', tab === 'analysis');
+    $('ch-title').textContent = tab === 'analysis' ? (appConfig.lang === 'ru' ? 'Разбор партии' : 'Game review') : t('title');
+    $('ch-content').scrollTop = 0;
     const tabReg = $('tab-mode-regular');
     const tabRage = $('tab-mode-rage');
     const tabAn = $('tab-mode-analysis');
@@ -1393,12 +1233,20 @@ function switchTab(tab) {
     }
 }
 
+async function rebuildSettings() {
+    panel.innerHTML = panelHTML();
+    bindEvents();
+    syncColor();
+    syncModeUI();
+    root.classList.toggle('light-theme', !appConfig.darkTheme);
+    $('ch-main-view').classList.add('hidden');
+    $('ch-settings-view').classList.remove('hidden');
+    await loadSettingsView();
+}
+
 async function loadSettingsView() {
     $('set-lang').value = appConfig.lang;
     $('set-preset').value = appConfig.preset;
-    $('set-rand-depth').checked = appConfig.randDepthEnabled;
-    $('set-fatigue').checked = appConfig.fatigueEnabled;
-    $('set-distractions').checked = appConfig.distractionsEnabled;
     $('set-telemetry').checked = appConfig.telemetryEnabled;
     $('set-theme').checked = appConfig.darkTheme;
     (() => {
@@ -1419,8 +1267,6 @@ async function loadSettingsView() {
         if (segLight) segLight.onclick = () => applyMode(false);
         syncSeg();
     })();
-    $('set-pondering').checked = appConfig.ponderingEnabled;
-    $('set-misclicks').checked = appConfig.misclicksEnabled;
     $('set-auto-new-game').checked = appConfig.autoNewGame;
     $('set-debug-mode').checked = appConfig.debugMode || false;
     $('set-ui-theme').value = appConfig.theme || 'midnight';
@@ -1452,22 +1298,14 @@ async function loadSettingsView() {
     $('ch-bullet-indicator').classList.toggle('active', appConfig.bulletMode);
     $('ch-bullet-label').textContent = appConfig.bulletMode ? t('active') : t('bullet_mode');
 
-    $('slider-blunders').value = Math.round(appConfig.blunders * 100);
     $('slider-speed').value = Math.round(appConfig.mouseSpeed * 10);
-    $('slider-variance').value = Math.round(appConfig.thinkVariance * 10);
 
     syncSlidersUI();
 
     $('set-lang').onchange = async (e) => {
         appConfig.lang = e.target.value;
         await chrome.storage.local.set({ appConfig });
-        panel.innerHTML = panelHTML();
-        bindEvents();
-        syncColor();
-        syncModeUI();
-        $('ch-main-view').classList.add('hidden');
-        $('ch-settings-view').classList.remove('hidden');
-        await loadSettingsView();
+        await rebuildSettings();
     };
 
     $('set-preset').onchange = (e) => {
@@ -1485,6 +1323,11 @@ async function loadSettingsView() {
             };
             const p = presets[appConfig.preset];
             if (p) {
+                const presetElo = { beginner:1320, intermediate:1600, advanced:2200 }[appConfig.preset];
+                if (presetElo) {
+                    appConfig[appConfig.rageMode ? 'rageElo' : 'regularElo'] = presetElo;
+                    syncStrength();
+                }
                 appConfig.blunders = p.blunders;
                 appConfig.mouseSpeed = p.speed;
                 appConfig.thinkVariance = p.variance;
@@ -1499,22 +1342,11 @@ async function loadSettingsView() {
         saveSettings();
     };
 
-    $('slider-blunders').oninput = (e) => {
-        appConfig.blunders = parseInt(e.target.value) / 100;
-        syncSlidersUI();
-        saveSettings();
-    };
     $('slider-speed').oninput = (e) => {
         appConfig.mouseSpeed = parseInt(e.target.value) / 10;
         syncSlidersUI();
         saveSettings();
     };
-    $('slider-variance').oninput = (e) => {
-        appConfig.thinkVariance = parseInt(e.target.value) / 10;
-        syncSlidersUI();
-        saveSettings();
-    };
-
     const toggleSet = (id, key) => {
         $(id).onchange = (e) => {
             appConfig[key] = e.target.checked;
@@ -1530,13 +1362,8 @@ async function loadSettingsView() {
         };
     };
 
-    toggleSet('set-rand-depth', 'randDepthEnabled');
-    toggleSet('set-fatigue', 'fatigueEnabled');
-    toggleSet('set-distractions', 'distractionsEnabled');
     toggleSet('set-telemetry', 'telemetryEnabled');
     toggleSet('set-theme', 'darkTheme');
-    toggleSet('set-pondering', 'ponderingEnabled');
-    toggleSet('set-misclicks', 'misclicksEnabled');
     toggleSet('set-auto-new-game', 'autoNewGame');
     toggleSet('set-debug-mode', 'debugMode');
 
@@ -1547,28 +1374,28 @@ async function loadSettingsView() {
     const wr = statsData.games > 0 ? Math.round((statsData.wins / statsData.games) * 100) : 0;
     $('stat-winrate').textContent = `${wr}%`;
 
-    const analysesCount = appConfig.statAnalyses || 0;
-    const movesPlayed = appConfig.statMovesPlayed || 0;
-    const avgSearch = analysesCount > 0 ? Math.round((appConfig.statTotalSearchTime || 0) / analysesCount) : 0;
-    const avgDepth = analysesCount > 0 ? Math.round((appConfig.statTotalDepth || 0) / analysesCount) : 0;
-    const avgAccuracy = appConfig.statAccuracyCount > 0 ? Math.round((appConfig.statTotalAccuracy || 0) / appConfig.statAccuracyCount) : 100;
+    const { knightEngineStats, knightMoveStats } = await chrome.storage.local.get(['knightEngineStats','knightMoveStats']);
+    const totals = { ...appConfig, ...knightEngineStats, ...knightMoveStats };
+    const analysesCount = totals.statAnalyses || 0;
+    const movesPlayed = totals.statMovesPlayed || 0;
+    const avgSearch = analysesCount > 0 ? Math.round((totals.statTotalSearchTime || 0) / analysesCount) : 0;
+    const avgDepth = analysesCount > 0 ? Math.round((totals.statTotalDepth || 0) / analysesCount) : 0;
 
     $('stat-analyses-cnt').textContent = analysesCount;
     $('stat-avg-search').textContent = `${avgSearch}ms`;
     $('stat-avg-depth').textContent = avgDepth;
     $('stat-moves-cnt').textContent = movesPlayed;
-    $('stat-avg-accuracy').textContent = `${avgAccuracy}%`;
 
     $('set-debug-best-move').checked = appConfig.debugShowBestMove !== false;
     $('set-debug-eval').checked = appConfig.debugShowEval !== false;
     $('set-debug-fps').checked = appConfig.debugShowFps !== false;
-    $('set-debug-humanizer').checked = appConfig.debugShowHumanizer !== false;
+    $('set-debug-strength').checked = appConfig.debugShowStrength !== false;
     $('set-debug-memory').checked = appConfig.debugShowMemory !== false;
 
     toggleSet('set-debug-best-move', 'debugShowBestMove');
     toggleSet('set-debug-eval', 'debugShowEval');
     toggleSet('set-debug-fps', 'debugShowFps');
-    toggleSet('set-debug-humanizer', 'debugShowHumanizer');
+    toggleSet('set-debug-strength', 'debugShowStrength');
     toggleSet('set-debug-memory', 'debugShowMemory');
 
     $('debug-fields-container').classList.toggle('hidden', !appConfig.debugMode);
@@ -1578,10 +1405,15 @@ async function loadSettingsView() {
         appConfig.activeProfile = e.target.value;
         const prof = appConfig.profiles[appConfig.activeProfile];
         if (prof) {
+            if (Number.isFinite(prof.regularElo) && Number.isFinite(prof.rageElo)) {
+                Object.assign(appConfig, KnightAnalysis.levels({ ...prof, rageMode: appConfig.rageMode }));
+                syncStrength();
+                KnightHints.reset();
+            }
             appConfig.blunders = prof.blunders;
             appConfig.mouseSpeed = prof.mouseSpeed;
             appConfig.thinkVariance = prof.thinkVariance;
-            appConfig.bulletMode = prof.bulletMode;
+            appConfig.bulletMode = appConfig.rageMode && prof.bulletMode;
             applyConfigToEngine();
             loadSettingsView();
         }
@@ -1591,6 +1423,8 @@ async function loadSettingsView() {
     $('btn-save-profile').onclick = () => {
         const active = appConfig.activeProfile || 'default';
         appConfig.profiles[active] = {
+            regularElo: appConfig.regularElo,
+            rageElo: appConfig.rageElo,
             blunders: appConfig.blunders,
             mouseSpeed: appConfig.mouseSpeed,
             thinkVariance: appConfig.thinkVariance,
@@ -1652,7 +1486,7 @@ async function loadSettingsView() {
                 appConfig = mergeKnownSettings(data.appConfigBackup);
                 await chrome.storage.local.set({ appConfig });
                 applyConfigToEngine();
-                await loadSettingsView();
+                await rebuildSettings();
                 showNotification('Settings backup restored', 'success');
             } else {
                 showNotification('No backup found', 'error');
@@ -1684,20 +1518,18 @@ async function loadSettingsView() {
                 try {
                     const parsed = JSON.parse(evt.target.result);
                     if (parsed && typeof parsed === 'object') {
-                        if (typeof parsed.elo === 'number' && !isNaN(parsed.elo)) appConfig.elo = parsed.elo;
+                        if (Number.isFinite(parsed.elo)) Object.assign(appConfig, KnightAnalysis.levels(parsed));
+                        if (typeof parsed.fullHints === 'boolean') appConfig.fullHints = parsed.fullHints;
                         if (typeof parsed.blunders === 'number' && !isNaN(parsed.blunders)) appConfig.blunders = parsed.blunders;
                         if (typeof parsed.mouseSpeed === 'number' && !isNaN(parsed.mouseSpeed)) appConfig.mouseSpeed = parsed.mouseSpeed;
                         if (typeof parsed.thinkVariance === 'number' && !isNaN(parsed.thinkVariance)) appConfig.thinkVariance = parsed.thinkVariance;
                         if (typeof parsed.games === 'number' && !isNaN(parsed.games)) appConfig.games = parsed.games;
                         if (typeof parsed.wins === 'number' && !isNaN(parsed.wins)) appConfig.wins = parsed.wins;
-                        if (typeof parsed.lang === 'string') appConfig.lang = parsed.lang;
+                        if (['en','ru'].includes(parsed.lang)) appConfig.lang = parsed.lang;
+                        if (typeof parsed.autoHints === 'boolean') appConfig.autoHints = parsed.autoHints;
+                        Object.assign(appConfig, KnightAnalysis.settings({ ...appConfig, ...parsed }));
                         if (typeof parsed.preset === 'string') appConfig.preset = parsed.preset;
                         if (typeof parsed.telemetryEnabled === 'boolean') appConfig.telemetryEnabled = parsed.telemetryEnabled;
-                        if (typeof parsed.randDepthEnabled === 'boolean') appConfig.randDepthEnabled = parsed.randDepthEnabled;
-                        if (typeof parsed.fatigueEnabled === 'boolean') appConfig.fatigueEnabled = parsed.fatigueEnabled;
-                        if (typeof parsed.distractionsEnabled === 'boolean') appConfig.distractionsEnabled = parsed.distractionsEnabled;
-                        if (typeof parsed.ponderingEnabled === 'boolean') appConfig.ponderingEnabled = parsed.ponderingEnabled;
-                        if (typeof parsed.misclicksEnabled === 'boolean') appConfig.misclicksEnabled = parsed.misclicksEnabled;
                         if (typeof parsed.darkTheme === 'boolean') appConfig.darkTheme = parsed.darkTheme;
                         if (typeof parsed.rageMode === 'boolean') appConfig.rageMode = parsed.rageMode;
                         if (typeof parsed.bulletMode === 'boolean') appConfig.bulletMode = parsed.bulletMode;
@@ -1721,8 +1553,7 @@ async function loadSettingsView() {
                     }
                     await chrome.storage.local.set({ appConfig });
                     applyConfigToEngine();
-                    await loadSettingsView();
-                    root.classList.toggle('light-theme', !appConfig.darkTheme);
+                    await rebuildSettings();
                 } catch (_) {
                     alert('Invalid JSON file');
                 }
@@ -1761,7 +1592,11 @@ function syncModeUI() {
     
     root.classList.toggle('rage-active', isRage);
     
-    if (!isRage) {
+    if (isRage) {
+        $('ch-bullet-toggle').checked = Boolean(appConfig.bulletMode);
+        $('ch-bullet-indicator').classList.toggle('active', Boolean(appConfig.bulletMode));
+        $('ch-bullet-label').textContent = appConfig.bulletMode ? t('active') : t('bullet_mode');
+    } else {
         const bulletToggle = $('ch-bullet-toggle');
         if (bulletToggle) {
             bulletToggle.checked = false;
@@ -1772,32 +1607,30 @@ function syncModeUI() {
     }
 
     
-    const range = $('ch-elo-range');
-    if (range) {
-        if (isRage) {
-            range.min = "1000";
-            range.max = "2500";
-            range.step = "50";
-        } else {
-            range.min = "1000";
-            range.max = "1500";
-            range.step = "50";
-            if (appConfig.elo > 1500) {
-                appConfig.elo = 1500;
-            }
-        }
-        range.value = appConfig.elo;
-        
-        range.dispatchEvent(new Event('input'));
-    }
-
+    syncStrength();
     saveSettings();
 }
 
+function syncStrength() {
+    const range = $('ch-elo-range');
+    const level = KnightAnalysis.elo(appConfig[appConfig.rageMode ? 'rageElo' : 'regularElo']);
+    if (level !== appConfig.elo) {
+        KnightHints.reset();
+        if (['beginner','intermediate','advanced'].includes(appConfig.preset)
+            && ({beginner:1320, intermediate:1600, advanced:2200})[appConfig.preset] !== level) {
+            appConfig.preset = 'custom';
+        }
+    }
+    appConfig.elo = level;
+    range.value = level;
+    $('ch-elo-num').value = level;
+    $('ch-elo-tier').textContent = t(appConfig.rageMode ? 'mode_rage' : 'mode_regular') + ' · Elo';
+    $('ch-elo-bar-fill').style.width = (level - Number(range.min)) * 100 / (range.max - range.min) + '%';
+    window.chessHelperEngine?.setElo(level);
+}
+
 function syncSlidersUI() {
-    $('val-blunders').textContent = `${Math.round(appConfig.blunders * 100)}%`;
     $('val-speed').textContent = `${appConfig.mouseSpeed.toFixed(1)}x`;
-    $('val-variance').textContent = `${appConfig.thinkVariance.toFixed(1)}x`;
     if (appConfig.preset === 'custom') {
         $('custom-sliders').classList.remove('hidden');
     } else {
@@ -1821,7 +1654,8 @@ function onThinking(active) {
 function logMove(detail) {
     if (!detail?.move) return;
     const eng   = window.chessHelperEngine;
-    const phase = eng?.getState().phase || '';
+    const stage = eng?.getState().phase || '';
+    const phase = appConfig.lang === 'ru' ? ({opening:'Дебют', middlegame:'Середина',endgame:'Эндшпиль'}[stage] || stage) : stage;
     moveLog.unshift({ move: detail.move, book: detail.book, phase, t: Date.now() });
     if (moveLog.length > 12) moveLog.length = 12;
     renderLog();
@@ -1830,7 +1664,7 @@ function logMove(detail) {
 function renderLog() {
     const list = $('ch-log-list');
     if (!list) return;
-    if (!moveLog.length) { list.innerHTML = '<span class="ch-log-empty">No moves yet</span>'; return; }
+    if (!moveLog.length) { list.innerHTML = `<span class="ch-log-empty">${appConfig.lang === 'ru' ? 'Ходов пока нет' : 'No moves yet'}</span>`; return; }
     list.innerHTML = moveLog.slice(0, 6).map((m, i) => `
         <div class="ch-log-row ${i === 0 ? 'latest' : ''}">
             <span class="ch-log-move">${esc(m.move.toUpperCase())}</span>
@@ -2031,13 +1865,14 @@ function syncColor() {
     const txt   = $('ch-color-text');
     if (!dot || !txt) return;
     dot.className = white ? 'white' : 'black';
-    txt.textContent = white ? 'White' : 'Black';
+    txt.textContent = appConfig.lang === 'ru' ? (white ? 'Белые' : 'Чёрные') : (white ? 'White' : 'Black');
 
     const eng   = window.chessHelperEngine;
-    const phase = eng?.getState().phase || '';
+    const stage = eng?.getState().phase || '';
+    const phase = appConfig.lang === 'ru' ? ({opening:'Дебют', middlegame:'Середина',endgame:'Эндшпиль'}[stage] || stage) : stage;
     const ptag  = $('ch-phase-tag');
     const ptagEl  = $('st-phase');
-    if (ptag) { ptag.textContent = phase; ptag.className = phase; }
+    if (ptag) { ptag.textContent = phase; ptag.className = stage; }
     if (ptagEl) ptagEl.textContent = phase ? phase[0].toUpperCase() + phase.slice(1) : '–';
 }
 
@@ -2047,11 +1882,13 @@ function syncStats() {
 
     const s       = eng.getState();
     const color   = eng.myColor();
-    const myEval  = color === 'w' ? s.eval : -s.eval;
+    const analysis = KnightHints.score(eng.getFEN());
+    const value = analysis ? (analysis.scored === false ? NaN : analysis.mate ? Math.sign(analysis.mate)*10 : analysis.eval) : s.eval ?? NaN;
+    const myEval = color === 'w' ? value : -value;
     const sign    = myEval > 0.05 ? '+' : '';
     const evalEl  = $('st-eval');
     if (evalEl) {
-        evalEl.textContent = isFinite(s.eval) ? sign + myEval.toFixed(1) : '–';
+        evalEl.textContent = Number.isFinite(myEval) ? sign + myEval.toFixed(1) : '–';
         evalEl.className = 'ch-stat-n' + (myEval > 0.3 ? ' pos' : myEval < -0.3 ? ' neg' : '');
     }
 
@@ -2060,7 +1897,7 @@ function syncStats() {
         const pct = Math.round(((clampedEval + 4.0) / 8.0) * 100);
         
         const barText = $('ch-eval-bar-text');
-        if (barText) barText.textContent = sign + myEval.toFixed(1);
+        if (barText) barText.textContent = analysis?.mate ? (myEval < 0 ? '−' : '+') + '#' + Math.abs(analysis.mate) : sign + myEval.toFixed(1);
         
         const fill = $('ch-eval-bar-fill');
         if (fill) {
@@ -2140,7 +1977,8 @@ function dragMove(e) {
 function dragEnd() {
     if (!drag.on) return;
     drag.on = false;
-    if (!drag.moved || Math.hypot(drag.vx, drag.vy) < 0.1) { togglePanel(); return; }
+    if (!drag.moved) { togglePanel(); return; }
+    if (Math.hypot(drag.vx, drag.vy) < 0.1) return;
     inertia();
 }
 function inertia() {
@@ -2160,6 +1998,8 @@ function syncBubble() {
 function togglePanel() { panel.classList.contains('open') ? closePanel() : openPanel(); }
 
 function openPanel() {
+    panel.inert = false;
+    bubble.setAttribute('aria-expanded', 'true');
     positionPanel();
     panel.classList.add('open');
     if (appConfig.lang) {
@@ -2168,7 +2008,11 @@ function openPanel() {
         renderHistory();
     }
 }
-function closePanel() { panel.classList.remove('open'); }
+function closePanel() {
+    panel.classList.remove('open');
+    panel.inert = true;
+    bubble.setAttribute('aria-expanded', 'false');
+}
 
 function positionPanel() {
     const r = bubble.getBoundingClientRect();
@@ -2180,7 +2024,7 @@ function positionPanel() {
     top  = Math.max(m, Math.min(H - ph - m, top));
     const ox = r.left > W/2 ? 'right' : 'left';
     const oy = r.top  > H/2 ? 'bottom' : 'top';
-    panel.style.cssText += `left:${left}px;top:${top}px;transform-origin:${ox} ${oy}`;
+    Object.assign(panel.style, { left: left + 'px', top: top + 'px', transformOrigin: ox + ' ' + oy });
 }
 
 let moveArrowCleanup = null;
@@ -2189,7 +2033,7 @@ function clearMoveArrows() {
     moveArrowCleanup = null;
 }
 function drawArrow(move) { drawMoveArrows([move], window.chessHelperEngine?.getFEN()); }
-function drawMoveArrows(moves, fen) {
+function drawMoveArrows(moves, fen, persistent = false) {
     clearMoveArrows();
     const b = document.querySelector('wc-chess-board, .board, chess-board');
     moves = [...new Set(moves)].filter(m => KnightAnalysis.MOVE.test(m)).slice(0, 3);
@@ -2198,7 +2042,7 @@ function drawMoveArrows(moves, fen) {
     const svg = document.createElementNS(ns, 'svg');
     svg.classList.add('ch-svg');
     svg.setAttribute('viewBox', '0 0 100 100');
-    svg.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483000;overflow:visible;';
+    svg.style.cssText = 'position:fixed;pointer-events:none;z-index:99998;overflow:visible;';
     svg.setAttribute('aria-label', 'Engine moves: green 1, amber 2, purple 3');
     const flip = b.classList.contains('flipped');
     const center = sq => {
@@ -2224,6 +2068,9 @@ function drawMoveArrows(moves, fen) {
         label.setAttribute('x', String((a.x + z.x) / 2 + 2));
         label.setAttribute('y', String((a.y + z.y) / 2 - 2));
         label.setAttribute('fill', colors[i]);
+        label.setAttribute('paint-order', 'stroke');
+        label.setAttribute('stroke', '#141825');
+        label.setAttribute('stroke-width', '0.65');
         label.setAttribute('font-size', '3.5');
         label.setAttribute('font-weight', 'bold');
         label.textContent = String(i + 1);
@@ -2243,7 +2090,7 @@ function drawMoveArrows(moves, fen) {
     window.addEventListener('scroll', update, true);
     window.addEventListener('resize', update);
     const timer = setInterval(update, 150);
-    const expiry = setTimeout(clearMoveArrows, 8000);
+    const expiry = persistent ? null : setTimeout(clearMoveArrows, 8000);
     moveArrowCleanup = () => {
         observer.disconnect();
         clearInterval(timer);
@@ -2285,24 +2132,24 @@ function injectStyles() {
 const STYLES = `
 
 
-::-webkit-scrollbar {
+#ch-root ::-webkit-scrollbar {
     width: 6px !important;
     height: 6px !important;
 }
-::-webkit-scrollbar-track {
+#ch-root ::-webkit-scrollbar-track {
     background: transparent !important;
 }
-::-webkit-scrollbar-thumb {
+#ch-root ::-webkit-scrollbar-thumb {
     background: rgba(255, 255, 255, 0.12) !important;
     border-radius: 10px !important;
 }
 #ch-root.light-theme ::-webkit-scrollbar-thumb {
     background: rgba(0, 0, 0, 0.12) !important;
 }
-::-webkit-scrollbar-thumb:hover {
+#ch-root ::-webkit-scrollbar-thumb:hover {
     background: var(--border-glow) !important;
 }
-* {
+#ch-root * {
     scrollbar-color: rgba(255, 255, 255, 0.12) transparent !important;
     scrollbar-width: thin !important;
 }
@@ -2315,7 +2162,7 @@ const STYLES = `
 }
 
 #ch-root {
-    position:fixed;inset:0;pointer-events:none;z-index:99999;
+    position:fixed;inset:0;pointer-events:none;z-index:2147483001;
     --bg:radial-gradient(circle at 50% 0%, oklch(0.18 0.04 250 / 0.95) 0%, oklch(0.12 0.02 250 / 0.98) 100%);
     --border:oklch(1 0 0 / 0.08);
     --border-glow:oklch(0.86 0.27 150 / 0.35);
@@ -2487,7 +2334,7 @@ const STYLES = `
     transition:opacity 0.22s ease, transform 0.22s ease;
     position:relative;z-index:1;
 }
-#ch-main-view.hidden, #ch-settings-view.hidden, .hidden { display:none !important; }
+#ch-main-view.hidden, #ch-settings-view.hidden, #ch-root .hidden { display:none !important; }
 
 #ch-header {
     display:flex;justify-content:space-between;align-items:center;
@@ -2779,7 +2626,7 @@ const STYLES = `
     max-height:350px;overflow-y:auto;padding:18px 20px;
     display:flex;flex-direction:column;gap:16px;
 }
-.settings-scroll-box::-webkit-scrollbar { width: 5px; }
+.settings-scroll-box#ch-root ::-webkit-scrollbar { width: 5px; }
 .settings-scroll-box::-webkit-scrollbar-track { background: transparent; }
 .settings-scroll-box::-webkit-scrollbar-thumb { background: var(--border);border-radius: 10px; }
 .settings-scroll-box::-webkit-scrollbar-thumb:hover { background: var(--border-glow); }
@@ -2864,36 +2711,6 @@ const STYLES = `
 #ch-root.rage-active .ch-arrow-line { stroke:#ff3366; }
 @keyframes dash { to { stroke-dashoffset:-8.5; } }
 
-
-#ch-analysis-panel { display:flex; flex-direction:column; gap:12px; }
-.ch-analysis-promo { font-size:11px; color:var(--text-sub); text-align:center; opacity:0.8; margin:0 0 4px 0; }
-.counter-row { padding:3px 6px; border-radius:6px; background:rgba(0,0,0,0.15); border:1px solid var(--border); }
-.ch-analysis-move-row { display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:rgba(255,255,255,0.02); border:1px solid var(--border); border-radius:10px; cursor:pointer; transition:all 0.15s ease; animation: slide-in-move 0.3s cubic-bezier(0.16, 1, 0.3, 1) both; }
-.ch-analysis-move-row:hover { background:rgba(255,255,255,0.06); border-color:var(--border-glow); transform:translateY(-0.5px); }
-@keyframes slide-in-move {
-    from { opacity: 0; transform: translateY(6px); }
-    to { opacity: 1; transform: translateY(0); }
-}
-.ch-analysis-move-row:nth-child(1) { animation-delay: 0.02s; }
-.ch-analysis-move-row:nth-child(2) { animation-delay: 0.04s; }
-.ch-analysis-move-row:nth-child(3) { animation-delay: 0.06s; }
-.ch-analysis-move-row:nth-child(4) { animation-delay: 0.08s; }
-.ch-analysis-move-row:nth-child(5) { animation-delay: 0.10s; }
-.ch-analysis-move-row:nth-child(6) { animation-delay: 0.12s; }
-.ch-analysis-move-row:nth-child(7) { animation-delay: 0.14s; }
-.ch-analysis-move-row:nth-child(8) { animation-delay: 0.16s; }
-.ch-analysis-move-row:nth-child(9) { animation-delay: 0.18s; }
-.ch-analysis-move-row:nth-child(10) { animation-delay: 0.20s; }
-.ch-an-move-text { font-size:11px; font-weight:600; color:var(--text); }
-.ch-an-move-badge { font-size:9px; font-weight:800; padding:2px 6px; border-radius:4px; text-transform:uppercase; letter-spacing:0.02em; }
-.ch-an-move-badge.brilliant { background:rgba(96,165,250,0.15); color:#60a5fa; }
-.ch-an-move-badge.best { background:rgba(16,185,129,0.15); color:#10b981; }
-.ch-an-move-badge.excellent { background:rgba(5,150,105,0.15); color:#34d399; }
-.ch-an-move-badge.good { background:rgba(107,114,128,0.15); color:#9ca3af; }
-.ch-an-move-badge.inaccuracy { background:rgba(234,179,8,0.15); color:#fbbf24; }
-.ch-an-move-badge.mistake { background:rgba(249,115,22,0.15); color:#fb923c; }
-.ch-an-move-badge.blunder { background:rgba(239,68,68,0.15); color:#f87171; }
-.ch-an-move-eval { font-size:11px; font-weight:600; color:var(--text-muted); }
 
 #ch-debug-overlay {
     position: fixed;
@@ -3247,7 +3064,7 @@ const STYLES_V7 = `
 
 /* ---- Stat mini cards ---- */
 #ch-stats {
-    display: grid !important; grid-template-columns: repeat(4, 1fr); gap: 8px !important;
+    display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px !important;
     margin: 6px 18px !important; padding: 0 !important; background: transparent !important; border: none !important;
 }
 .ch-stat {
@@ -3310,11 +3127,9 @@ const STYLES_V7 = `
 #ch-github-link:hover { color: var(--text-sub) !important; }
 
 /* ---- Analysis + developer panels: card surfaces ---- */
-.ch-analysis-acc-card, .ch-analysis-counters-grid, .developer-settings, #ch-dev-console {
+.developer-settings, #ch-dev-console {
     background: var(--bg-item) !important; border-color: var(--border) !important;
 }
-.ch-analysis-promo { color: var(--text-sub) !important; }
-.ch-an-move-row, .ch-analysis-move-row { background: var(--bg-item) !important; border: 1px solid var(--border) !important; }
 
 /* ---- Think bar ---- */
 #ch-think-fill { background: var(--accent) !important; }
@@ -3463,8 +3278,7 @@ const STYLES_V7 = `
 
   /* Staggered entrance for list rows (move log / history / analysis) */
   #ch-log-list .ch-log-row,
-  #ch-history-list .ch-history-row,
-  #ch-analysis-moves-list .ch-analysis-move-row {
+  #ch-history-list .ch-history-row {
     animation: kch-row-in .36s cubic-bezier(.22,1,.36,1) both;
   }
   @keyframes kch-row-in {
@@ -3472,23 +3286,17 @@ const STYLES_V7 = `
     to   { opacity:1; transform: translateX(0); }
   }
   #ch-log-list .ch-log-row:nth-child(1),
-  #ch-history-list .ch-history-row:nth-child(1),
-  #ch-analysis-moves-list .ch-analysis-move-row:nth-child(1) { animation-delay: .02s; }
+  #ch-history-list .ch-history-row:nth-child(1):nth-child(1) { animation-delay: .02s; }
   #ch-log-list .ch-log-row:nth-child(2),
-  #ch-history-list .ch-history-row:nth-child(2),
-  #ch-analysis-moves-list .ch-analysis-move-row:nth-child(2) { animation-delay: .06s; }
+  #ch-history-list .ch-history-row:nth-child(2):nth-child(2) { animation-delay: .06s; }
   #ch-log-list .ch-log-row:nth-child(3),
-  #ch-history-list .ch-history-row:nth-child(3),
-  #ch-analysis-moves-list .ch-analysis-move-row:nth-child(3) { animation-delay: .10s; }
+  #ch-history-list .ch-history-row:nth-child(3):nth-child(3) { animation-delay: .10s; }
   #ch-log-list .ch-log-row:nth-child(4),
-  #ch-history-list .ch-history-row:nth-child(4),
-  #ch-analysis-moves-list .ch-analysis-move-row:nth-child(4) { animation-delay: .14s; }
+  #ch-history-list .ch-history-row:nth-child(4):nth-child(4) { animation-delay: .14s; }
   #ch-log-list .ch-log-row:nth-child(5),
-  #ch-history-list .ch-history-row:nth-child(5),
-  #ch-analysis-moves-list .ch-analysis-move-row:nth-child(5) { animation-delay: .18s; }
+  #ch-history-list .ch-history-row:nth-child(5):nth-child(5) { animation-delay: .18s; }
   #ch-log-list .ch-log-row:nth-child(n+6),
-  #ch-history-list .ch-history-row:nth-child(n+6),
-  #ch-analysis-moves-list .ch-analysis-move-row:nth-child(n+6) { animation-delay: .22s; }
+  #ch-history-list .ch-history-row:nth-child(n+6):nth-child(n+6) { animation-delay: .22s; }
 
   /* Opening card pops when it appears */
   #ch-opening-card:not(.hidden) { animation: kch-pop-in .44s cubic-bezier(.34,1.56,.64,1) both; }
@@ -3590,9 +3398,8 @@ function updateDebugOverlay() {
     itemsHTML += `<div>MOUSE SPEED: <span style="color:#cbd5e1;">${mouseSpeed}x</span></div>`;
     itemsHTML += `<div>WOBBLE: <span style="color:#cbd5e1;">${mouseWobble}px</span></div>`;
 
-    if (appConfig.debugShowHumanizer !== false) {
-        const hState = `Fatigue:${appConfig.fatigueEnabled ? 'ON' : 'OFF'} Distract:${appConfig.distractionsEnabled ? 'ON' : 'OFF'}`;
-        itemsHTML += `<div>HUMANIZER: <span style="color:#f472b6;font-size:9px;">${hState}</span></div>`;
+    if (appConfig.debugShowStrength !== false) {
+        itemsHTML += `<div>STOCKFISH ELO: <span style="color:#a8afff;">${appConfig.elo}</span></div>`;
     }
 
     if (appConfig.debugShowMemory !== false) {
@@ -3738,12 +3545,13 @@ function showCommandPalette() {
             $('btn-export').click();
             showNotification('Settings exported', 'success');
         }},
-        { name: 'Enable Human Mode', action: () => {
+        { name: 'Regular · 1600 Elo', action: () => {
             appConfig.rageMode = false;
             appConfig.preset = 'intermediate';
+            appConfig.regularElo = 1600;
             saveSettings();
             syncModeUI();
-            showNotification('Human Mode enabled', 'success');
+            showNotification('Regular · 1600 Elo', 'success');
         }},
         { name: 'Reset UI Position', action: () => {
             drag.ox = window.innerWidth - 76;

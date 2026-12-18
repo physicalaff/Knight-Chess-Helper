@@ -17,7 +17,7 @@ addEventListener('unhandledrejection', event => fixtureErrors.push(String(event.
 window.chrome = {
     runtime: {
         getURL: path => new URL('../' + path, location.href).href,
-        getManifest: () => ({ version: '1.2.5' }),
+        getManifest: () => ({ version: '1.3.0' }),
         sendMessage: async message => { fixtureMessages.push(message); return null; }
     },
     storage: { local: {
@@ -33,6 +33,10 @@ window.chessHelperEngine = {
 };
 </script>
 <script src="../analysis-core.js"></script>
+<script src="../vendor/chess.js"></script>
+<script src="../study.js"></script>
+<script src="../hints.js"></script>
+<script src="../review.js"></script>
 <script src="../stats.js"></script>
 <script src="../ui.js"></script>
 <script src="browser-ui-checks.js"></script>

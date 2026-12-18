@@ -45,7 +45,7 @@ window.runKnightUiChecks = async () => {
             assert(card.height >= 60, 'Evaluation card is compressed');
             assert(!visible('ch-settings-view'), 'Settings initially visible');
             assert(!visible('ch-bullet-row'), 'Bullet row visible in regular mode');
-            for (const id of ['ch-delay-min', 'ch-delay-max', 'ch-random-top', 'ch-top-arrows']) {
+            for (const id of ['ch-delay-min', 'ch-delay-max', 'ch-full-hints', 'ch-book-info', 'ch-top-arrows']) {
                 assert(d.getElementById(id), `Missing control: ${id}`);
             }
             d.getElementById('ch-settings-btn').click();
@@ -101,8 +101,23 @@ window.runKnightUiChecks = async () => {
                 }
                 const moves = d.getElementById('ch-analysis-moves-list').textContent;
                 assert(moves.includes('E2E4') && moves.includes('E7E5'), 'Review did not show the played moves');
+                const rows = d.querySelectorAll('.kr-move');
+                assert(rows.length === 2, 'Review should have two moves');
+                rows[1].click();
+                assert(d.querySelector('#ch-diagram svg').getAttribute('aria-label') === 'e7e5', 'Move did not update diagram');
+                d.getElementById('ch-prev').click();
+                assert(rows[0].getAttribute('aria-current') === 'step', 'Previous did not update selection');
+                d.getElementById('ch-pgn-toggle').click();
+                d.getElementById('ch-pgn').value = '1. e5';
+                start.click();
+                assert(!visible('ch-analysis-results'), 'Invalid PGN left stale analysis visible');
                 d.getElementById('tab-mode-regular').click();
             }
+            const auto = d.getElementById('ch-auto-hints');
+            auto.click();
+            assert(auto.checked && d.getElementById('ch-bubble').classList.contains('ch-guiding'), 'Auto hints status missing');
+            w.closePanel();
+            assert(d.getElementById('ch-panel').inert && auto.checked, 'Panel close changed auto hints');
             assert(!/Shadow Fiend|Mute Victory|Mute Greeting|Отключить звук|Музыка SF/i.test(d.getElementById('ch-root').textContent), 'Removed settings present');
             assert(w.fixtureMessages.length === 0, 'UI emitted sound/network messages');
             assert(w.fixtureErrors.length === 0, w.fixtureErrors.join('\n'));
