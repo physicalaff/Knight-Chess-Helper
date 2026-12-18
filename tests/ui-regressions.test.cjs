@@ -74,3 +74,36 @@ test('hint hotkey normalization keeps modifiers and ignores modifier-only presse
     assert.equal(vm.runInContext("formatHotkey('Ctrl+Shift+KeyH')", context), 'Ctrl + Shift + H');
     assert.equal(vm.runInContext("hotkeyFromEvent({ key: 'Control', code: 'ControlLeft', ctrlKey: true })", context), '');
 });
+
+test('review example loads a complete game without replacing an entered PGN', () => {
+    require('../vendor/chess.js');
+    require('../study.js');
+    const review = fs.readFileSync(require.resolve('../review.js'), 'utf8');
+    const nodes = new Map();
+    const getNode = id => {
+        if (!nodes.has(id)) nodes.set(id, { value: '', focus() { this.focused = true; } });
+        return nodes.get(id);
+    };
+    const context = vm.createContext({ $: getNode, KnightStudy, KnightAnalysis, appConfig: { lang: 'en' }, t: key => key });
+    vm.runInContext(review + '\nKnightReview.bind();', context);
+    const example = getNode('ch-pgn-example');
+    const pgn = getNode('ch-pgn');
+    assert.equal(example.disabled, false);
+    pgn.value = '1. d4 d5 *';
+    pgn.oninput();
+    assert.equal(example.disabled, true);
+    example.onclick();
+    assert.equal(pgn.value, '1. d4 d5 *');
+    pgn.value = '';
+    pgn.oninput();
+    example.onclick();
+    const positions = KnightStudy.fromPGN(pgn.value);
+    const game = new KnightChess.Chess();
+    game.loadPgn(pgn.value);
+    assert.equal(positions.length, 8);
+    assert.ok(game.isCheckmate());
+    assert.equal(game.getHeaders().Result, '1-0');
+    assert.equal(getNode('ch-pgn-toggle').textContent, '✓ PGN');
+    assert.equal(example.disabled, true);
+    assert.equal(getNode('ch-start-analysis-btn').focused, true);
+});

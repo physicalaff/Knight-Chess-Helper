@@ -1,6 +1,7 @@
 /* Self-contained game review. Never navigates or mutates the site's board. */
 const KnightReview = (() => {
     const S = KnightStudy;
+    const examplePGN = '1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0';
     const tr = (ru, en) => appConfig.lang === 'ru' ? ru : en;
     const names = () => tr(['Лучший', 'Отличный', 'Хороший', 'Неточность', 'Ошибка', 'Зевок'],
         ['Best', 'Excellent', 'Good', 'Inaccuracy', 'Mistake', 'Blunder']);
@@ -24,6 +25,7 @@ const KnightReview = (() => {
             <div id="ch-pgn-box" class="hidden">
                 <textarea id="ch-pgn" aria-label="PGN" maxlength="100000" spellcheck="false"
                     placeholder="${tr('Вставьте PGN одной партии','Paste one game in PGN')}&#10;1. e4 e5 2. Nf3 Nc6 …"></textarea>
+                <button id="ch-pgn-example" type="button">${tr('Вставить пример партии','Load example game')}</button>
                 <button id="ch-pgn-clear">${tr('Очистить и взять партию с доски','Clear and use board history')}</button>
             </div>
             <div id="ch-analysis-progress" class="hidden" role="status">
@@ -255,6 +257,7 @@ const KnightReview = (() => {
         $('ch-analysis-progress').classList.toggle('hidden', !active);
         $('ch-cancel-review').classList.toggle('hidden', !active);
         for (const id of ['ch-depth','ch-pgn','ch-pgn-toggle','ch-pgn-clear','ch-hint-btn','ch-autoplay']) $(id).disabled = active;
+        $('ch-pgn-example').disabled = active || Boolean($('ch-pgn').value.trim());
     }
 
     function cancel(clear = false) {
@@ -343,12 +346,23 @@ const KnightReview = (() => {
             $('ch-pgn-toggle').setAttribute('aria-expanded', String(!hidden));
             if (!hidden) $('ch-pgn').focus();
         };
-        $('ch-pgn').oninput = () => {
-            $('ch-pgn-toggle').textContent = $('ch-pgn').value.trim() ? '✓ PGN' : '+ PGN';
+        const pgn = $('ch-pgn');
+        const example = $('ch-pgn-example');
+        pgn.oninput = () => {
+            const hasPGN = Boolean(pgn.value.trim());
+            $('ch-pgn-toggle').textContent = hasPGN ? '✓ PGN' : '+ PGN';
+            example.disabled = Boolean(job) || hasPGN;
         };
+        example.onclick = () => {
+            if (job || pgn.value.trim()) return;
+            pgn.value = examplePGN;
+            pgn.oninput();
+            start().focus();
+        };
+        pgn.oninput();
         $('ch-pgn-clear').onclick = () => {
-            $('ch-pgn').value = '';
-            $('ch-pgn').oninput();
+            pgn.value = '';
+            pgn.oninput();
             $('ch-pgn-toggle').click();
         };
     }
