@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Knight · Game review</title>
+  <link rel="icon" href="assets/Knight.png">
+  <link rel="stylesheet" href="review-page.css">
+  <script defer src="analysis-core.js"></script>
+  <script defer src="vendor/chess.js"></script>
+  <script defer src="study.js"></script>
+  <script defer src="uci-worker.js"></script>
+  <script defer src="review.js"></script>
+  <script defer src="review-page.js"></script>
+</head>
+<body id="ch-root">
+  <main id="ch-panel" hidden>
+    <header>
+      <span class="brand"><img src="assets/Knight.png" alt="" width="34" height="34"> Knight</span>
+      <label id="language-label"><span id="language-name">Language</span>
+        <select id="language" aria-labelledby="language-name"><option value="en">English</option><option value="ru">Русский</option></select>
+      </label>
+    </header>
+    <div class="intro">
+      <p class="kicker" id="kicker"></p>
+      <h1 id="page-title"></h1>
+      <p id="page-intro"></p>
+    </div>
+    <div id="ch-content"></div>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <footer><span id="privacy-note"></span><span>Stockfish · chess.js</span></footer>
+  </main>
+</body>
+</html>

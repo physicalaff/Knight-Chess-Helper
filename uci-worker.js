@@ -10,6 +10,7 @@
             this.queued = null;
         }
         analyze(fen, depth, lines = 10, target = null) {
+            if (this.closed) return Promise.resolve({ error: true, cancelled: true, best: null, moves: [] });
             return new Promise(resolve => {
                 if (!scope.KnightAnalysis.validFen(fen)) {
                     resolve({ error: true, best: null, moves: [] });
@@ -110,6 +111,19 @@
             const next = this.queued;
             this.queued = null;
             if (next) this.start(next);
+        }
+        // A cancelled or navigated-away review owns its own session. Drop any
+        // queued search instead of starting it as part of normal completion.
+        close() {
+            this.closed = true;
+            clearTimeout(this.timer);
+            const { worker, active, queued } = this;
+            this.worker = this.active = this.queued = null;
+            this.phase = 'closed';
+            try { worker?.terminate(); } catch (_) {}
+            const cancelled = { error: true, cancelled: true, best: null, moves: [] };
+            active?.resolve(cancelled);
+            queued?.resolve(cancelled);
         }
         fail(reason) {
             const worker = this.worker;

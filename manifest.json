@@ -1,56 +1,16 @@
 {
     "manifest_version": 3,
-    "name": "Knight — Chess Assistant",
-    "version": "1.3.0",
-    "description": "Local Stockfish analysis, PGN game review and move suggestions for Chess.com.",
+    "name": "Knight Chess Helper",
+    "version": "1.4.0",
+    "description": "Review finished chess games from PGN with a local Stockfish engine. No access to websites or live boards.",
     "icons": {
-        "16":  "assets/Knight.png",
-        "48":  "assets/Knight.png",
-        "128": "assets/Knight.png"
+        "16": "assets/knight-16.png",
+        "48": "assets/knight-48.png",
+        "128": "assets/knight-128.png"
     },
-    "web_accessible_resources": [
-        {
-            "resources": [
-                "assets/*", 
-                "stockfish/stockfish.js", 
-                "stockfish/stockfish.wasm"
-            ],
-            "matches": ["https://www.chess.com/*"]
-        }
-    ],
-    "background": {
-        "service_worker": "background.js",
-        "type": "module"
-    },
-    "permissions": [
-        "offscreen",
-        "storage"
-    ],
+    "action": { "default_title": "Knight Chess Helper · Review a finished game" },
+    "background": { "service_worker": "background.js" },
     "content_security_policy": {
-        "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
-    },
-    "content_scripts": [
-        {
-            "matches": ["https://www.chess.com/*"],
-            "css": ["style.css"],
-            "js": [
-                "mouse.js",
-                "stats.js",
-                "book.js",
-                "analysis-core.js",
-                "vendor/chess.js",
-                "study.js",
-                "hints.js",
-                "review.js",
-                "engine.js",
-                "ui.js"
-            ],
-            "run_at": "document_idle"
-        }
-    ],
-    "host_permissions": [
-        "https://explorer.lichess.ovh/*",
-        "https://script.google.com/*",
-        "https://script.googleusercontent.com/*"
-    ]
+        "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    }
 }
