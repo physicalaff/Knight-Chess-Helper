@@ -4,14 +4,27 @@
     const { Chess } = scope.KnightChess;
     const A = scope.KnightAnalysis;
 
-    function fromPGN(text) {
-        if (!text.trim() || text.length > 100000) throw Error('Invalid PGN length');
+    function readPGN(text, requireFinished) {
+        if (typeof text !== 'string' || !text.trim() || text.length > 100000) throw Error('Invalid PGN length');
         const game = new Chess();
         game.loadPgn(text.trim());
+        // A declared result also covers resignation, agreed draws and flag-fall.
+        // Do not infer completion from an analysis URL, a site modal, a player
+        // name or a single FEN. We do not authenticate user-supplied PGNs.
+        if (requireFinished) {
+            const declared = game.getHeaders().Result || '*';
+            const terminal = game.isCheckmate() ? (game.turn() === 'w' ? '0-1' : '1-0')
+                : game.isStalemate() || game.isInsufficientMaterial() ? '1/2-1/2' : null;
+            if (terminal && declared !== '*' && terminal !== declared) throw Error('Contradictory result');
+            if (!terminal && !['1-0', '0-1', '1/2-1/2'].includes(declared)) throw Error('Game is not finished');
+        }
         const history = game.history({ verbose: true });
         if (!history.length || history.length > 1000) throw Error('Expected one game');
         return [history[0].before, ...history.map(m => m.after)];
     }
+
+    const fromPGN = text => readPGN(text, false);
+    const fromFinishedPGN = text => readPGN(text, true);
 
     function play(game, uci) {
         if (!A.MOVE.test(uci)) throw Error('Invalid move');
@@ -43,26 +56,6 @@
         }
         if (run.length > 1) runs.push(run);
         return runs.reduce((best, next) => next.length >= best.length ? next : best, []);
-    }
-
-    function fromMoveList(doc) {
-        // Read the main line only. Figurines may be icons without a text node.
-        const nodes = doc.querySelectorAll('.main-line-ply, .move-list-row .node:not(.variation .node), [data-ply].move-text');
-        if (!nodes.length || nodes.length > 1000) return [];
-        const game = new Chess();
-        const positions = [game.fen()];
-        try {
-            for (const node of nodes) {
-                if (node.parentElement.closest('.main-line-ply, .move-list-row .node, .variation')) continue;
-                const icon = node.querySelector('[data-figurine]')?.getAttribute('data-figurine') || '';
-                const text = node.textContent.replace(/^\s*\d+\.+/, '').replace(/\s|[!?]/g, '')
-                    .replace(/[♔-♟]/g, c => 'KQRBNP'[(c.charCodeAt(0) - 9812) % 6]);
-                const san = /^[KQRBN]$/i.test(icon) && !/^[KQRBN]/.test(text) ? icon.toUpperCase() + text : text;
-                game.move(san);
-                positions.push(game.fen());
-            }
-        } catch { return []; }
-        return positions;
     }
 
     function variation(fen, result) {
@@ -119,11 +112,5 @@
         return head + '\n\n' + lines.join('\n') + '\n' + result + '\n';
     }
 
-    function studyMode(path, finished) {
-        if (/^\/(?:[a-z]{2}\/)?(?:analysis|games\/review|game\/analysis|practice)(?:\/|$)/.test(path)) return 'study';
-        if (/^\/(?:[a-z]{2}\/)?(?:play\/computer|game\/computer|computer)(?:\/|$)/.test(path)) return 'bot';
-        return finished ? 'study' : null;
-    }
-
-    scope.KnightStudy = { annotatedPGN, fromPGN, advance, contiguous, fromMoveList, grade, format, studyMode };
+    scope.KnightStudy = { annotatedPGN, fromPGN, fromFinishedPGN, advance, contiguous, grade, format };
 })(globalThis);

@@ -5,7 +5,7 @@
 <title>Knight UI regression fixture</title>
 <link rel="stylesheet" href="../style.css">
 <style>body{margin:0;background:#302e2b;color:#eee;font:16px system-ui}main{padding:24px;max-width:580px}button,input,select{font:inherit}</style>
-<main><h1>UI regression fixture</h1><p>Real extension UI; mocked browser storage and engine. No game connection.</p></main>
+<main><h1>UI regression fixture</h1><p>Historical 1.3.x fixture; not a test of the current isolated extension. Use tests/extension-smoke.cjs for release verification.</p></main>
 <script>
 const params = new URLSearchParams(location.search);
 const data = { appConfig: { lang: params.get('lang') || 'ru', telemetryEnabled: false } };
@@ -35,6 +35,7 @@ window.chessHelperEngine = {
 <script src="../analysis-core.js"></script>
 <script src="../vendor/chess.js"></script>
 <script src="../study.js"></script>
+<script src="legacy-study.cjs"></script>
 <script src="../hints.js"></script>
 <script src="../review.js"></script>
 <script src="../stats.js"></script>

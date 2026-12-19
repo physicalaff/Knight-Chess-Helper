@@ -42,26 +42,8 @@ See the workflow below.
 
 ## ✅ Before You Open a PR
 
-- **Keep modules focused.** Put logic where it belongs: board/cursor in `mouse.js`, engine helpers in `engine.js`, UI in `ui.js`, stats in `stats.js`, opening data in `book.js`.
-- **Syntax-check your JavaScript.** Any modern JS toolchain works, e.g.:
-  ```bash
-  # with Bun
-  bun build engine.js background.js ui.js mouse.js stats.js book.js --target=browser
-
-  # or with Node
-  node --check engine.js && node --check ui.js   # repeat per file
-  ```
-- **Write clean, self-documenting code** and keep commits small and descriptive.
-- **Open the PR against `main`** with a short summary of what changed and why.
-
----
-
-## 🎨 Code & Style Guidelines
-
-- **Shared global scope.** All content scripts (`mouse.js`, `stats.js`, `book.js`, `engine.js`, `ui.js`) run in the same execution context on Chess.com. Prefix or namespace helpers (e.g. `sleep`, `rnd`) to avoid collisions.
-- **Engine isolation.** Stockfish runs inside the background service worker / offscreen document. All communication goes through the Manifest V3 `chrome.runtime.sendMessage` API.
-- **Styling.** UI styles live in the `STYLES` and `STYLES_V7` template strings in `ui.js`. The current design is a modern, minimal dark/light system with an indigo accent — keep new UI consistent with it, and respect `prefers-reduced-motion` for animations.
-
----
-
-Thanks again for helping make Knight better! ⭐
+- Keep PGN import and rules in `study.js`, engine session handling in `uci-worker.js`, and the local review UI in `review.js`, `review-page.js` and their stylesheets.
+- Preserve the no-host-permissions boundary. The toolbar must not inspect the current tab. The review page must not read or write a live board or accept messages/positions from websites.
+- Run `node --test tests/*.test.cjs`, build the allowlisted ZIP with `python3 tests/build-package.py`, and try the actual review-only extension with a finished PGN. Follow [the store checklist](docs/STORE-CHECKLIST.md).
+- Source files from the earlier page-injected version remain in the checkout for historical regression coverage; do not include them in the release package.
+- Keep commits small, and open a PR against `main` describing the change, limitations and checks you ran.

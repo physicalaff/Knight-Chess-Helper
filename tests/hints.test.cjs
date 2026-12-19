@@ -5,6 +5,7 @@ const vm = require('node:vm');
 require('../vendor/chess.js');
 require('../analysis-core.js');
 require('../study.js');
+require('./legacy-study.cjs');
 
 function fixture() {
     const [start, e4] = KnightStudy.fromPGN('1.e4');

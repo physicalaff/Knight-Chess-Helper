@@ -1,4 +1,5 @@
-/* Self-contained game review. Never navigates or mutates the site's board. */
+/* The analysis UI lives only in the extension's top-level review document.
+ * Data enters through an explicit PGN import. There is no live-board adapter. */
 const KnightReview = (() => {
     const S = KnightStudy;
     const tr = (ru, en) => appConfig.lang === 'ru' ? ru : en;
@@ -10,28 +11,29 @@ const KnightReview = (() => {
     const message = text => { $('ch-review-message').textContent = text; };
 
     function html() {
-        return `<section id="ch-analysis-panel" class="hidden">
+        return `<section id="ch-analysis-panel">
             <div class="kr-tools">
                 <select id="ch-depth" aria-label="${tr('Глубина','Depth')}">
                     <option value="7">${tr('Быстро','Quick')} · 7</option>
                     <option value="10" selected>${tr('Стандарт','Standard')} · 10</option>
                     <option value="12">${tr('Глубоко','Deep')} · 12</option>
                 </select>
-                <button id="ch-pgn-toggle" aria-expanded="false">+ PGN</button>
+                <button id="ch-pgn-toggle" aria-expanded="true">PGN</button>
                 <button id="ch-start-analysis-btn">${tr('Разобрать','Review game')}</button>
                 <button id="ch-cancel-review" class="hidden">${tr('Отменить','Cancel')}</button>
             </div>
-            <div id="ch-pgn-box" class="hidden">
+            <div id="ch-pgn-box">
                 <textarea id="ch-pgn" aria-label="PGN" maxlength="100000" spellcheck="false"
                     placeholder="${tr('Вставьте PGN одной партии','Paste one game in PGN')}&#10;1. e4 e5 2. Nf3 Nc6 …"></textarea>
-                <button id="ch-pgn-clear">${tr('Очистить и взять партию с доски','Clear and use board history')}</button>
+                <button id="ch-pgn-example">${tr('Вставить пример партии','Use a sample game')}</button>
+                <button id="ch-pgn-clear">${tr('Очистить','Clear PGN')}</button>
             </div>
             <div id="ch-analysis-progress" class="hidden" role="status">
                 <div id="ch-analysis-progress-text"></div>
                 <progress id="ch-review-progress"></progress>
             </div>
-            <p id="ch-review-message" role="status">${tr('Откройте завершённую партию или вставьте PGN. Stockfish разберёт ходы обеих сторон в браузере.',
-                'Open a finished game or paste a PGN. Stockfish will review both sides in your browser.')}</p>
+            <p id="ch-review-message" role="status">${tr('Вставьте PGN с результатом партии и нажмите «Разобрать». Движок считает локально.',
+                'Paste a PGN with a game result, then choose Review game. The engine runs locally.')}</p>
             <div id="ch-analysis-results" class="hidden">
                 <div class="kr-summary">${['white','black'].map((side,i) => `<div>
                     <span class="kr-piece ${side}"></span>
@@ -121,6 +123,8 @@ const KnightReview = (() => {
     function render(moves, sourcePGN) {
         const list = $('ch-analysis-moves-list');
         const panel = $('ch-analysis-panel');
+        const live = () => KnightReviewPage.allowed() && panel.isConnected;
+        if (!live()) return;
         const critical = moves.flatMap((m,i) => ['mistake','blunder'].includes(m.grade) ? [i] : []);
         let index = 0;
         for (const [color, side] of [['w','white'],['b','black']]) {
@@ -144,6 +148,7 @@ const KnightReview = (() => {
         const all = moves.map((_,i)=>i);
         let visible = all;
         function filter() {
+            if (!live()) return;
             visible = all.filter(i => {
                 const m = moves[i];
                 return (!side.value || m.color === side.value)
@@ -165,6 +170,7 @@ const KnightReview = (() => {
         };
         list.replaceChildren(...buttons);
         function select(i, step = -1) {
+            if (!live()) return;
             const alternative = step >= 0;
             index = Math.max(0, Math.min(i, moves.length - 1));
             const m = moves[index];
@@ -184,7 +190,7 @@ const KnightReview = (() => {
                     highlight = move.from + move.to;
                 }
             }
-            $('ch-diagram').innerHTML = diagram(fen, highlight, window.chessHelperEngine.myColor() === 'b');
+            $('ch-diagram').innerHTML = diagram(fen, highlight, false);
             $('ch-coach').innerHTML = `<strong>${alternative ? tr('Вариант','Line') + ' · ' + m.line[step] : m.number + ' ' + m.san}</strong>
                 ${alternative ? '' : `<span class="kr-grade ${m.grade}">${label(m.grade)}</span>`}
                 ${alternative ? '' : `<div class="kr-score">${S.format(m.beforeScore)} → ${S.format(m.score)}</div>`}
@@ -196,17 +202,18 @@ const KnightReview = (() => {
             pv().forEach((btn, n) => {
                 btn.onclick = () => {
                     select(index, n === step ? -1 : n);
-                    pv()[n].focus({preventScroll:true});
+                    if (live()) pv()[n]?.focus({preventScroll:true});
                 };
             });
             const compare = $('ch-compare');
-            if (compare) compare.onclick = () => { select(index, alternative ? -1 : 0); $('ch-compare')?.focus({preventScroll:true}); };
+            if (compare) compare.onclick = () => { if (!live()) return; select(index, alternative ? -1 : 0); $('ch-compare')?.focus({preventScroll:true}); };
             for (const item of buttons) item.removeAttribute('aria-current');
             const row = buttons[index];
             row.setAttribute('aria-current','step');
             list.scrollTop = Math.max(0, position - 2) * row.offsetHeight;
         }
         $('ch-chart').onclick = e => {
+            if (!live()) return;
             const rect = $('ch-chart').getBoundingClientRect();
             const i = Math.max(0, Math.round((e.clientX - rect.left) / rect.width * moves.length) - 1);
             if (!visible.includes(i)) {
@@ -222,6 +229,7 @@ const KnightReview = (() => {
             if (issues.length) select(issues.find(i => i > index) ?? issues[0]);
         };
         $('ch-export-pgn').onclick = () => {
+            if (!live()) return;
             try {
                 const pgn = S.annotatedPGN(moves, label, sourcePGN);
                 const blob = new Blob([pgn], { type:'application/x-chess-pgn;charset=utf-8' });
@@ -232,12 +240,14 @@ const KnightReview = (() => {
             } catch { showNotification(tr('Ошибка экспорта PGN','PGN export failed'), 'error'); }
         };
         panel.onkeydown = e => {
+            if (!live()) return;
             if (e.target.closest('textarea,select,input') || !['ArrowLeft','ArrowRight'].includes(e.key)) return;
             e.preventDefault();
             e.stopPropagation();
             stepMove(e.key === 'ArrowRight' ? 1 : -1);
         };
         $('ch-copy-report').onclick = async () => {
+            if (!live()) return;
             const report = moves.map(m => `${m.number} ${m.san} · ${label(m.grade)} · ${S.format(m.score)} · Stockfish: ${m.line.join(' ')}`);
             try {
                 await navigator.clipboard.writeText(['Knight · ' + $('ch-acc-white').textContent + ' / ' + $('ch-acc-black').textContent, ...report].join('\n'));
@@ -254,49 +264,49 @@ const KnightReview = (() => {
         start().classList.toggle('hidden', active);
         $('ch-analysis-progress').classList.toggle('hidden', !active);
         $('ch-cancel-review').classList.toggle('hidden', !active);
-        for (const id of ['ch-depth','ch-pgn','ch-pgn-toggle','ch-pgn-clear','ch-hint-btn','ch-autoplay']) $(id).disabled = active;
+        for (const id of ['ch-depth','ch-pgn','ch-pgn-toggle','ch-pgn-clear']) $(id).disabled = active;
+        $('ch-pgn-example').disabled = active || Boolean($('ch-pgn').value.trim());
     }
 
-    function cancel(clear = false) {
+    function invalidate() {
+        const previous = job;
         job = null;
-        if (!start()) return;
+        previous?.engine.close();
+    }
+
+    function cancel() {
+        invalidate();
+        if (!KnightReviewPage.allowed() || !start()) return;
         busyUI(false);
-        if (clear) {
-            $('ch-analysis-results').classList.add('hidden');
-            $('ch-analysis-panel').onkeydown = null;
-        }
-        message(clear ? '' : tr('Разбор остановлен.', 'Review stopped.'));
+        message(tr('Разбор остановлен.', 'Review stopped.'));
     }
 
     async function run() {
-        const engine = window.chessHelperEngine;
-        if (!engine || job) return;
-        if (window.chessHelper.autoPlay) return message(tr('Сначала выключите автоигру.', 'Turn off autoplay first.'));
+        if (!KnightReviewPage.allowed() || job) return;
         const input = $('ch-pgn').value.trim();
-        let fens, source;
         $('ch-analysis-results').classList.add('hidden');
         $('ch-analysis-panel').onkeydown = null;
+        if (!input) {
+            $('ch-pgn-box').classList.remove('hidden');
+            $('ch-pgn-toggle').setAttribute('aria-expanded', 'true');
+            $('ch-pgn').focus();
+            return message(tr('Нужен PGN завершённой партии.', 'Paste a finished game in PGN first.'));
+        }
+        let fens;
         try {
-            if (input) {
-                fens = S.fromPGN(input);
-                source = 'PGN';
-            } else {
-                const candidates = [
-                    [S.contiguous(engine.getFensFromController?.() || []), tr('Доска','Board')],
-                    [S.fromMoveList(document), tr('Запись ходов','Move list')],
-                    [S.contiguous(window.chessHelperGameFENs || []), tr('Записано локально','Local history')]
-                ];
-                [fens, source] = candidates.sort((a,b) => b[0].length - a[0].length)[0];
-            }
-        } catch { return message(tr('Проверьте PGN и вставьте одну партию.', 'Check the PGN and paste one game.')); }
-        if (fens.length < 2) return message(tr('Нет истории ходов. Вставьте запись партии через + PGN.', 'No move history. Paste a game using + PGN.'));
-        const task = job = { path: location.pathname, node: start() };
+            fens = S.fromFinishedPGN(input);
+        } catch {
+            return message(tr('Нужна запись одной завершённой партии. Проверьте ходы и результат: 1-0, 0-1 или 1/2-1/2.',
+                'Use one finished game. Check its moves and result: 1-0, 0-1 or 1/2-1/2.'));
+        }
+        const engine = new KnightUciWorker(() => new Worker(chrome.runtime.getURL('stockfish/stockfish.js')));
+        const task = job = { node: start(), engine };
+        const currentJob = () => job === task && KnightReviewPage.allowed() && task.node.isConnected;
         const depth = Number($('ch-depth').value);
         const progress = $('ch-review-progress');
         progress.max = fens.length;
         progress.value = 0;
         busyUI(true);
-        KnightHints.reset();
         $('ch-pgn-box').classList.add('hidden');
         $('ch-pgn-toggle').setAttribute('aria-expanded','false');
         message('');
@@ -304,10 +314,10 @@ const KnightReview = (() => {
         let previous;
         try {
             for (const [i, fen] of fens.entries()) {
+                if (!currentJob()) return;
                 $('ch-analysis-progress-text').textContent = tr('Позиция ', 'Position ') + (i+1) + ' / ' + fens.length;
-                const current = await engine.analyze(fen, depth, 2, 3);
-                if (job !== task) return;
-                if (!task.node.isConnected || location.pathname !== task.path) return cancel(true);
+                const current = await engine.analyze(fen, depth, 3);
+                if (!currentJob()) return;
                 if (current?.cancelled) return cancel();
                 if (!current || current.error || current.scored === false) throw Error('Search failed');
                 if (i) {
@@ -318,39 +328,55 @@ const KnightReview = (() => {
                 progress.value = i+1;
                 previous = current;
                 if (i % 8 === 7) await new Promise(resolve => setTimeout(resolve, 0));
-                if (job !== task) return;
             }
+            if (!currentJob()) return;
             render(moves, input);
-            if (KnightAnalysis.positionKey(fens[0]) !== KnightAnalysis.positionKey(KnightChess.DEFAULT_POSITION)) {
-                source += tr(' с позиции ', ' from move ') + moves[0].number;
-            }
+            const setup = KnightAnalysis.positionKey(fens[0]) !== KnightAnalysis.positionKey(KnightChess.DEFAULT_POSITION);
+            const source = 'PGN' + (setup ? tr(' с позиции ', ' from move ') + moves[0].number : '');
             message(source + ' · ' + tr('Полуходов','Plies') + ' ' + moves.length + ' · ' + tr('Глубина','Depth') + ' ' + depth);
-            $('ch-content').scrollTop = 0;
         } catch (error) {
-            if (job === task) message(t('review_failed'));
+            if (currentJob()) message(t('review_failed'));
             console.warn('[Knight] Review:', error);
         } finally {
-            if (job === task) { job = null; busyUI(false); }
+            engine.close();
+            if (job === task) {
+                job = null;
+                if (KnightReviewPage.allowed() && task.node.isConnected) busyUI(false);
+            }
         }
     }
 
     function bind() {
-        if (job) cancel(true);
+        if (!KnightReviewPage.allowed()) return;
         start().onclick = run;
-        $('ch-cancel-review').onclick = () => cancel();
+        $('ch-cancel-review').onclick = cancel;
         $('ch-pgn-toggle').onclick = () => {
+            if (!KnightReviewPage.allowed()) return;
             const hidden = $('ch-pgn-box').classList.toggle('hidden');
             $('ch-pgn-toggle').setAttribute('aria-expanded', String(!hidden));
             if (!hidden) $('ch-pgn').focus();
         };
-        $('ch-pgn').oninput = () => {
-            $('ch-pgn-toggle').textContent = $('ch-pgn').value.trim() ? '✓ PGN' : '+ PGN';
+        const input = $('ch-pgn');
+        input.oninput = () => {
+            if (!KnightReviewPage.allowed()) return;
+            $('ch-pgn-example').disabled = Boolean(input.value.trim());
+            $('ch-pgn-toggle').textContent = input.value.trim() ? '✓ PGN' : 'PGN';
+            $('ch-analysis-results').classList.add('hidden');
+            $('ch-analysis-panel').onkeydown = null;
+            message('');
         };
         $('ch-pgn-clear').onclick = () => {
-            $('ch-pgn').value = '';
-            $('ch-pgn').oninput();
-            $('ch-pgn-toggle').click();
+            if (!KnightReviewPage.allowed()) return;
+            input.value = '';
+            input.oninput();
+            input.focus();
+        };
+        $('ch-pgn-example').onclick = () => {
+            if (!KnightReviewPage.allowed() || input.value.trim()) return;
+            input.value = '1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0';
+            input.oninput();
+            input.focus();
         };
     }
-    return { html, bind, cancel, busy: () => Boolean(job) };
+    return { html, bind, invalidate };
 })();
