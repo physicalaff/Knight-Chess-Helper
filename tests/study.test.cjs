@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 require('../vendor/chess.js');
 require('../analysis-core.js');
 require('../study.js');
+require('./legacy-study.cjs');
 const S = KnightStudy;
 
 test('PGN follows only the main line and supports comments, NAGs and castling', () => {
